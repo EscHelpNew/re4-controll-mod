@@ -62,7 +62,7 @@ NATIVE_CASES = (
     *_group(('camera_tests', 'graphics_tests', 'character_emitter_tests', 'character_grip_tests', 'character_blade_tip_tests', 'character_emitter_grip_tests')),
     *_group(('graphics_settings_tests',),
             sources=('source/settings.cpp',)),
-    *_group(('view_tests', 'viewmodel_tests', 'reticle_preview_tests')),
+    *_group(('view_tests', 'viewmodel_tests', 'viewmodel_mesh_tests', 'viewmodel_skin_tests', 'reticle_preview_tests')),
     *_group(('view_settings_tests',),
             sources=('source/settings.cpp', 'source/profiles.cpp', 'source/settings_file.cpp')),
     *_group(('settings_file_tests',),
