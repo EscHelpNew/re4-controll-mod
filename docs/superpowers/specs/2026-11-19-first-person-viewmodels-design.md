@@ -1,6 +1,6 @@
 # RE4 / RE5 native first-person presentation
 
-Status: proposed design for the user's RE7/RE8 reference images; implementation has not started.
+Status: user approved the native-model design on2026-11-19; subsequent instruction explicitly keeps reload presentation in the lower-right corner.
 
 ## Кратко для согласования
 
@@ -8,7 +8,8 @@ Status: proposed design for the user's RE7/RE8 reference images; implementation 
 - При обычном обзоре видны руки и текущее оружие справа внизу; камера устойчива
   при ходьбе и поворотах.
 - При наведении оружие плавно переходит к центру, при стрельбе остаётся там;
-  отдача и перезарядка сохраняют свои анимации. После завершения наведения оружие
+  отдача сохраняет свою анимацию. При перезарядке оружие остаётся справа внизу
+  с видимой анимацией рук, даже при удержании наведения. После завершения наведения оружие
   плавно возвращается в угол.
 - Рисуются штатные 3D-модели. Ракурс должен соответствовать реальному попаданию;
   урон, длительность действий и столкновения остаются штатными.
@@ -25,7 +26,8 @@ Status: proposed design for the user's RE7/RE8 reference images; implementation 
 Replace the existing first-person presentation in RE4 and RE5 with visible native
 hands/forearms and the current weapon. During ordinary movement the weapon stays
 at the lower right. Aiming brings its sight line smoothly to screen center;
-firing retains that centered aiming composition with visible recoil. Returning
+firing retains that centered aiming composition with visible recoil. Reloading
+uses the lower-right presentation even when the aim button remains held. Returning
 to ordinary movement brings it back to the corner. Keep the existing first-person
 toggle in each game, English/Russian UI and the existing player selection.
 
@@ -59,7 +61,7 @@ ownership still need qualification for both exact executable profiles.
    isolating all presentation data from gameplay bones, emitters and shared GPU
    palettes. This fits the existing installer and preserves the installed game
    and translation. Native arm isolation and draw ownership require proof before
-   implementation. This is the proposed builder choice, not a claimed user choice.
+   implementation. The user approved this approach with the written design.
 2. **Custom first-person model/animation assets.** Can provide purpose-built
    forearms/iron sights, but requires a separate licensed asset set and weapon/
    costume animation work. No such supplied assets exist in this project.
@@ -75,6 +77,9 @@ ownership still need qualification for both exact executable profiles.
 - Proposed builder default: a180ms smooth transition between resting and aimed
   presentation. Aim/fire state, not an instantaneous button sample, owns the
   centered pose through shot recovery. Native animation detail is not frozen.
+- Reload action overrides aim/fire presentation immediately to the lower-right
+  anchor and retains native hand/weapon reload animation. Holding aim does not
+  recenter the weapon until the native reload action finishes.
 - Define placement relative to the player's own viewport, not whole-screen
   pixels. Resting grip is approximately80% across/85% down; aimed grip stays
   below center while the weapon sight line crosses the center. Exact class-
