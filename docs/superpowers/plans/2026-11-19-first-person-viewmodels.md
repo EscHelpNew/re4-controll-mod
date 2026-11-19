@@ -37,12 +37,12 @@
 
 **Interfaces:** Produces `re4::ViewmodelMode {Rest,Aim,Fire,Reload,Knife,Scope,Native}`, `ViewmodelKey`, `ViewmodelInput`, `ViewmodelSample`, `ViewmodelTransition::update/reset`, and `viewmodel_matrix(source_reference,camera_world,vertical_fov_radians,aspect,depth,aim,out)` using existing `ViewMatrix3x4`. Engine adapters provide authoritative identity/action/frame/clock and stable source reference; shared math does not authorize engine writes.
 
-- [ ] Write behavioral cases for180ms aim/rest transition at30/60Hz, aim/fire continuity, immediate reload-corner precedence, held-aim reload, identity reset, repeat/stale frames and two independent players. Use literal expected blend/projection values.
-- [ ] Run a standalone host fixture and watch missing/incorrect behavior fail before implementation.
-- [ ] Implement bounded finite state/math:19.2MHz ticks, smoothstep phase; Rest/Knife target0, Aim/Fire target1, Reload forces0; Scope/Native/disabled reset visibility. Invalid/stale samples do not publish a pose. A source gap above250ms reseeds rather than integrating across pause.
-- [ ] Implement camera-relative placement with screen anchor(0.8,0.85) resting and(0.5,0.5) aimed for the source sight reference, with depth supplied in the game's units. Preserve actual animation residuals via the engine's stable source reference. Reject invalid bases/FOV/aspect/depth; failure leaves output unchanged.
-- [ ] Verify projection in16:9 and split-view aspects, rotated/transformed bases, source scale, recoil residuals, NaN/singular input and immutable input bytes. Run the focused host fixture; register it in the actual catalog.
-- [ ] Commit the shared deliverable and record RED/GREEN evidence.
+- [x] Write behavioral cases for180ms aim/rest transition at30/60Hz, aim/fire continuity, immediate reload-corner precedence, held-aim reload, identity reset, repeat/stale frames and two independent players. Use literal expected blend/projection values.
+- [x] Run a standalone host fixture and watch missing/incorrect behavior fail before implementation.
+- [x] Implement bounded finite state/math:19.2MHz ticks, smoothstep phase; Rest/Knife target0, Aim/Fire target1, Reload forces0; Scope/Native/disabled reset visibility. Invalid/stale samples do not publish a pose. A source gap above250ms reseeds rather than integrating across pause.
+- [x] Implement camera-relative placement with screen anchor(0.8,0.85) resting and(0.5,0.5) aimed for the source sight reference, with depth supplied in the game's units. Preserve actual animation residuals via the engine's stable source reference. Reject invalid bases/FOV/aspect/depth; failure leaves output unchanged.
+- [x] Verify projection in16:9 and split-view aspects, rotated/transformed bases, source scale, recoil residuals, NaN/singular input and immutable input bytes. Run the focused host fixture; register it in the actual catalog.
+- [x] Commit the shared deliverable and record RED/GREEN evidence.
 
 ### Task 2: RE4 native arm geometry and pass contract
 
