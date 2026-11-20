@@ -145,7 +145,7 @@ inline void run(unsigned player,std::uintptr_t actor,std::uintptr_t camera,std::
   if(bad==0)changed.players[player].analog_enabled=false;
   if(bad==1)changed.players[player].unified_controls=false;
   if(bad==2)changed.players[player].free_camera=false;
-  if(bad==3)changed.players[player].first_person=true;
+  if(bad==3){changed.players[player].first_person=true;write(camera+0xDB0+0x197,std::uint8_t(1));}
   if(bad<4)assert(controls_snapshot.publish(changed));
   if(bad==4)write(actor+0x3AD8,std::uint8_t(1));
   if(bad==5)write(actor+0x3F0E,std::uint8_t(1));
@@ -230,6 +230,12 @@ inline void run(unsigned player,std::uintptr_t actor,std::uintptr_t camera,std::
  setup();const std::array<float,4> sentinel{33.f,44.f,.625f,.875f};write(command+0x880,sentinel);retain_native_cache=true;
  camera_test::query_observer=deny_memory;denied_begin=command+0x880;denied_end=denied_begin+16;input(7,-32767,0,true);camera_test::query_observer=prior_query;retain_native_cache=false;
  check((read<std::array<float,4>>(command+0x880)==sentinel),"ordinary rejected nonwritable polar cache still overwritten");
+ setup();settings.players[player].first_person=true;assert(controls_snapshot.publish(settings));
+ const auto fps=input(7,-32767,0,true);
+ check(proxied(fps)&&native_direction==1&&native_action==5,"FPS lateral stick must enter native run");
+ check((proposal_phase({10,21,28})==std::array<float,3>{8,21,30}),"FPS strafe must redirect native displacement before collision");
+ settings.players[player].first_person=false;assert(controls_snapshot.publish(settings));
+ check((proposal_phase({10,21,28})==std::array<float,3>{10,21,28}),"old FPS proposal survived a camera mode switch");
  setup();
 
 

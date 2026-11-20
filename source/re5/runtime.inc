@@ -16,7 +16,7 @@ void observed_pad(re5::PadState* pad,unsigned id,unsigned style){
  runtime_probe_recorder.record(re5::RuntimeCounter::PadCalls);
  if(!pad||!game_active.load(std::memory_order_acquire)||(id>7&&id!=32))return;
  pad_slots[pad_index(id)][style_index(style)].publish(*pad); // raw, before remap
- re5::Settings settings;if(!controls_snapshot.read(settings)||!(pad->attributes&1))return;
+ re5::Settings settings;if(!runtime_settings(settings)||!(pad->attributes&1))return;
  std::uintptr_t players=0;if(!memory.get(main_base,re5::profile::offset<0x1CF8CC8>(),players))return;
  int owner=-1;
  for(unsigned i=0;i<4;++i){std::uintptr_t actor=0;re5::ResolvedPlayer player;
@@ -44,10 +44,11 @@ struct MotionReader {
  }
  // These handles may also be owned by native gestures. Do not Stop them here.
 };
+constexpr bool first_person_action(unsigned action){return action<=8||(action>=0x1b&&action<=0x1f)||(action>=0x22&&action<=0x27);}
 struct ControlFrame {
  re5::ResolvedPlayer player;re4::Settings settings;re5::Axes axes;re4::AimDelta gyro;
  re4::UnifiedDelta look;float native_heading=0,look_integral=0,overview_pitch=0;std::uint64_t look_epoch=0,look_release=0;
- std::uint64_t tick=0,generation=1,frame=0,ordinary_epoch=0;unsigned action=0;bool scope=false,valid=false,heading_valid=false,ordinary_proxy=false;
+ std::uint64_t tick=0,generation=1,frame=0,ordinary_epoch=0,presentation_epoch=0;unsigned action=0;bool scope=false,valid=false,heading_valid=false,ordinary_proxy=false;
 };
 // The native getter returns its nontrivial vector through X8. A nontrivial
 // C++ return type emits the same ABI; SDK assembly is verified independently.
@@ -102,7 +103,7 @@ HOOK_DEFINE_TRAMPOLINE(Re5LocalInput){static void Callback(void* command,void* a
  if(!id){runtime_probe_recorder.record(re5::RuntimeCounter::InputRejectedThread);native_only();return;}
  if(!game_active.load(std::memory_order_acquire)||!settings_loaded.load(std::memory_order_acquire)
   ||!re5::resolve_player(memory,main_base,reinterpret_cast<std::uintptr_t>(actor),reinterpret_cast<std::uintptr_t>(command),player)
-  ||!controls_snapshot.read(settings)){runtime_probe_recorder.record(re5::RuntimeCounter::InputRejectedRoute);native_only();return;}
+  ||!runtime_settings(settings)){runtime_probe_recorder.record(re5::RuntimeCounter::InputRejectedRoute);native_only();return;}
  if(!actor_pad(player,pad)){runtime_probe_recorder.record(re5::RuntimeCounter::InputRejectedPad);native_only();return;}
  if(input_lock.test_and_set(std::memory_order_acquire)){runtime_probe_recorder.record(re5::RuntimeCounter::InputRejectedThread);native_only();return;}
  // Diagnostic only: native workers may migrate between accepted invocations.
@@ -118,6 +119,10 @@ HOOK_DEFINE_TRAMPOLINE(Re5LocalInput){static void Callback(void* command,void* a
   ||runtime.frame.player.sticks.controller!=player.sticks.controller||runtime.frame.player.sticks.style!=player.sticks.style
   ||now<runtime.frame.tick||now-runtime.frame.tick>1920000){++frame.generation;runtime.gyro.reset();}
  std::uint8_t scope=0;memory.get(player.actor,0x1B40,frame.action);memory.get(player.actor,0x3AD8,scope);frame.scope=scope!=0;
+ const auto& last=runtime.frame;
+ const bool showing=frame.settings.first_person&&!frame.scope&&first_person_action(frame.action);
+ const bool was_showing=last.settings.first_person&&!last.scope&&first_person_action(last.action);
+ frame.presentation_epoch=last.presentation_epoch+(showing!=was_showing||frame.generation!=last.generation);
  frame.axes=re5::shape(pad,frame.settings);frame.valid=true;input_capture.shaped(frame.axes);
  bool anchored=false;std::uintptr_t ordinary=0;
  frame.look_release=anchored_releases[player.local_player].load(std::memory_order_acquire);
@@ -392,6 +397,26 @@ HOOK_DEFINE_INLINE(Re5CameraDistance){static void Callback(exl::hook::InlineFloa
  if(overview||combat)publish_camera_follow(frame,camera,component,result,framing);
  runtime_probe_recorder.record(re5::RuntimeCounter::CameraApplied);capture.reason(re5::CameraProbeReason::Applied);
 }};
+bool orbit_offset(const ControlFrame& f,std::uint64_t now,bool free,const re5::CameraPose& native,std::array<float,3>& offset){
+ const auto actor=f.player.actor;auto& orbit=orbits[f.player.local_player];
+ const bool continuous=orbit.actor==actor&&orbit.generation==f.generation&&now>=orbit.tick&&now-orbit.tick<=1920000;
+ const float seconds=continuous?float(now-orbit.tick)/19200000.f:0;
+ if(!continuous)orbit={actor,f.generation,now,0,0};
+ orbit.tick=now;
+ if(free){
+  orbit.yaw=std::remainder(orbit.yaw-f.axes.rx*f.settings.right_aim_gain_x*f.settings.camera_gain*2.4f*seconds,6.28318530718f);
+  orbit.pitch=std::fmax(-1.2f,std::fmin(1.2f,orbit.pitch-f.axes.ry*f.settings.right_aim_gain_y*f.settings.camera_gain*1.8f*seconds));
+ }else orbit.yaw=orbit.pitch=0;
+ float dx=native.eye[0]-native.target[0],dy=native.eye[1]-native.target[1],dz=native.eye[2]-native.target[2];const float length=std::hypot(std::hypot(dx,dz),dy);
+ if(!std::isfinite(length)||length<.001f)return false;
+ // Positive raw Y means looking up: lower the eye-to-target offset. Apply
+ // the same owned orientation before choosing either camera placement.
+ const float yaw=std::atan2(dx,dz)+orbit.yaw,elevation=std::fmax(-1.45f,std::fmin(1.45f,std::atan2(dy,std::hypot(dx,dz))+orbit.pitch));
+ offset={dx,dy,dz};
+ if(orbit.yaw!=0||orbit.pitch!=0){offset[0]=std::sin(yaw)*std::cos(elevation)*length;offset[1]=std::sin(elevation)*length;offset[2]=std::cos(yaw)*std::cos(elevation)*length;}
+ return true;
+}
+void viewmodel_camera(const ControlFrame&,std::uintptr_t,const re5::CameraPose&,std::uint64_t);
 HOOK_DEFINE_INLINE(Re5CameraRig){static void Callback(exl::hook::InlineFloatCtx* ctx){
  const auto camera=re4::saved_x(ctx,19);const auto framing_completion=claim_camera_framing(camera);std::uintptr_t actor=0,owned=0;
  CameraDecisionCapture capture(re5::CameraProbeStage::PostDesired,camera,0);
@@ -411,43 +436,13 @@ HOOK_DEFINE_INLINE(Re5CameraRig){static void Callback(exl::hook::InlineFloatCtx*
   runtime_probe_recorder.record(re5::RuntimeCounter::CameraApplied);
   if(capture.enabled){re5::CameraPose result;if(memory.get(camera,0x60,result.eye)&&memory.get(camera,0x70,result.up)&&memory.get(camera,0x80,result.target))capture.result(result,true);}
  }
- if(f.settings.first_person&&f.settings.free_camera&&f.settings.unified_controls&&!re5::active_aim(f.action)){
-  re5::CameraPose result;
-  if(!anchored_pose(f,camera,native,result))return;
-  if(!std::memcmp(&native,&result,sizeof(native)))return;
-  if(!writable(nullptr,camera+0x60,12)||!writable(nullptr,camera+0x70,12)||!writable(nullptr,camera+0x80,12))return;
-  if(!pose.state.remember({camera,actor,f.player.command,f.player.local_player},native,now))return;
-  std::memcpy(reinterpret_cast<void*>(camera+0x60),result.eye.data(),12);
-  std::memcpy(reinterpret_cast<void*>(camera+0x70),result.up.data(),12);
-  std::memcpy(reinterpret_cast<void*>(camera+0x80),result.target.data(),12);
-  runtime_probe_recorder.record(re5::RuntimeCounter::CameraApplied);return;
- }
- auto& orbit=orbits[f.player.local_player];
- const bool continuous=orbit.actor==actor&&orbit.generation==f.generation&&now>=orbit.tick&&now-orbit.tick<=1920000;
- const float seconds=continuous?float(now-orbit.tick)/19200000.f:0;
- if(!continuous)orbit={actor,f.generation,now,0,0};
- orbit.tick=now;
- const bool component_owned=!f.settings.first_person&&(!f.settings.free_camera||f.settings.unified_controls);
+ if(f.settings.first_person){viewmodel_camera(f,camera,native,now);return;}
+ const bool component_owned=!f.settings.free_camera||f.settings.unified_controls;
  const bool free=!component_owned&&f.settings.free_camera&&!re5::active_aim(f.action)&&input_unfrozen(actor);
- if(free){
-  orbit.yaw=std::remainder(orbit.yaw-f.axes.rx*f.settings.right_aim_gain_x*f.settings.camera_gain*2.4f*seconds,6.28318530718f);
-  orbit.pitch=std::fmax(-1.2f,std::fmin(1.2f,orbit.pitch-f.axes.ry*f.settings.right_aim_gain_y*f.settings.camera_gain*1.8f*seconds));
- }else orbit.yaw=orbit.pitch=0;
- // This mode has already published distance in the fresh native component.
- // Never rewind its post-collision persistent pose or scale a skipped frame.
+ std::array<float,3> offset{};if(!orbit_offset(f,now,free,native,offset))return;
  if(component_owned)return;
- if(!f.settings.first_person&&f.settings.third_person_distance==1.f&&orbit.yaw==0&&orbit.pitch==0)return;
- float dx=eye[0]-target[0],dy=eye[1]-target[1],dz=eye[2]-target[2];const float length=std::hypot(std::hypot(dx,dz),dy);
- if(!std::isfinite(length)||length<.001f)return;
- // Positive raw Y means looking up: lower the eye-to-target offset. Apply
- // the same owned orientation before choosing either camera placement.
- const float yaw=std::atan2(dx,dz)+orbit.yaw,elevation=std::fmax(-1.45f,std::fmin(1.45f,std::atan2(dy,std::hypot(dx,dz))+orbit.pitch));
- float offset[3]={dx,dy,dz};
- if(orbit.yaw!=0||orbit.pitch!=0){offset[0]=std::sin(yaw)*std::cos(elevation)*length;offset[1]=std::sin(elevation)*length;offset[2]=std::cos(yaw)*std::cos(elevation)*length;}
- if(f.settings.first_person){float anchor[3];if(!head_anchor(actor,anchor))return;
-  const float native_offset[3]={dx,dy,dz};
-  for(unsigned i=0;i<3;++i){eye[i]=anchor[i];target[i]=anchor[i]-(free?offset[i]:native_offset[i]);}
- }else for(unsigned i=0;i<3;++i)eye[i]=target[i]+offset[i]*f.settings.third_person_distance;
+ if(f.settings.third_person_distance==1.f&&orbits[f.player.local_player].yaw==0&&orbits[f.player.local_player].pitch==0)return;
+ for(unsigned i=0;i<3;++i)eye[i]=target[i]+offset[i]*f.settings.third_person_distance;
  if(!std::memcmp(eye,native.eye.data(),12)&&!std::memcmp(target,native.target.data(),12))return;
  if(!pose.state.remember({camera,actor,f.player.command,f.player.local_player},native,now))return;
  if(writable(nullptr,camera+0x60,12)&&writable(nullptr,camera+0x80,12)){std::memcpy(reinterpret_cast<void*>(camera+0x60),eye,12);std::memcpy(reinterpret_cast<void*>(camera+0x80),target,12);runtime_probe_recorder.record(re5::RuntimeCounter::CameraApplied);}

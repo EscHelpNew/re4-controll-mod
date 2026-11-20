@@ -69,15 +69,15 @@ def graphics_permissions(original):
 
 
 def stage_layout(stage):
-    """Reserve 61 trampoline slots and pin ABI1 into the discovery window."""
+    """Reserve 81 trampoline slots and pin ABI1 into the discovery window."""
     from tools.hook_pool import _replace_once, _CONSTANTS
     stage = Path(stage)
     setting = stage/'source/program/setting.hpp'
     setting.write_text(_replace_once(setting.read_text(), 'constexpr size_t JitSize = 0x1000;',
-                       'constexpr size_t JitSize = 0x3000;', 'RE5 JIT size'), encoding='utf-8')
+                       'constexpr size_t JitSize = 0x4000;', 'RE5 JIT size'), encoding='utf-8')
     hook = stage/'source/lib/hook/nx64/hook_impl.cpp'
     text = _replace_once(hook.read_text(), _CONSTANTS,
-                        _CONSTANTS + '\n        static_assert(HookMax >= 60, "RE5 trampoline budget");', 'RE5 hook constants')
+                        _CONSTANTS + '\n        static_assert(HookMax >= 70, "RE5 trampoline budget");', 'RE5 hook constants')
     hook.write_text(text, encoding='utf-8')
     assembly = stage/'source/lib/hook/nx64/inline_asm.s'
     text = _replace_once(assembly.read_text(), '    stp x28, x29, [sp, #0xE0]\n.endm',

@@ -3188,6 +3188,36 @@ constexpr View view(Build build){
  if(build==Build::Legacy)return {build,legacy_build_id_offset,&legacy_build_id,legacy_main_sites,std::size(legacy_main_sites)};
  return {};
 }
+#include "first_person_profile.inc"
+struct FirstPersonSites {const Site* sites;std::size_t count;};
+constexpr FirstPersonSites first_person_sites(Build build){
+ if(build==Build::Latest)return {viewmodel_sites,std::size(viewmodel_sites)};
+ if(build==Build::Legacy)return {legacy_viewmodel_sites,std::size(legacy_viewmodel_sites)};
+ return {};
+}
+constexpr const auto& first_person_pointers(Build build){
+ return build==Build::Legacy?legacy_viewmodel_pointers:viewmodel_pointers;
+}
+inline bool first_person_matches(const std::uint8_t* data,std::size_t size,Build build){
+ const auto words=first_person_sites(build);
+ if(!data||size<main_size||!words.count)return false;
+ for(std::size_t i=0;i<words.count;++i){
+  const auto& site=words.sites[i];std::uint32_t value=0;
+  if(site.offset>size-4)return false;
+  std::memcpy(&value,data+site.offset,sizeof(value));if(value!=site.instruction)return false;
+ }
+ const auto base=reinterpret_cast<std::uintptr_t>(data);
+ for(const auto& site:first_person_pointers(build)){
+  std::uintptr_t value=0;if(site.offset>size-sizeof(value))return false;
+  std::memcpy(&value,data+site.offset,sizeof(value));if(value<base||value-base!=site.target)return false;
+ }
+ return true;
+}
+// Wire ABI 2 counts all verified main/SDK words. Each rebased pointer is
+// two words. Flag 1 records that only the mandatory controls profile passed.
+constexpr std::size_t verified_words(Build build,bool first_person){
+ return view(build).count+std::size(sdk_sites)+(first_person?first_person_sites(build).count+2*first_person_pointers(build).size():0);
+}
 inline Build detect(const std::uint8_t* memory,std::size_t size){
  const bool latest=check(memory,size,main_size,build_id_offset,build_id,main_sites);
  const bool legacy=check(memory,size,main_size,legacy_build_id_offset,legacy_build_id,legacy_main_sites);

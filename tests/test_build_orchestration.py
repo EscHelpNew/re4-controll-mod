@@ -125,7 +125,7 @@ class BuildContracts(unittest.TestCase):
         self.assertIn('#ifdef __RTLD_6XX__\n        if (address == 0', loader)
         self.assertIn('JitSize = 0x4000', (stage / 'source/program/setting.hpp').read_text())
         self.assertIn('KEEP(*(.data.re4control))', (stage / 'misc/link.ld').read_text())
-        for name in ('health_name.inc', 'ammo_counter.inc', 'character_appearance.inc', 'case_rotation.inc', 'enemy_health_reference.inc', 'enemy_health_target.inc'):
+        for name in ('health_name.inc', 'ammo_counter.inc', 'character_appearance.inc', 'case_rotation.inc', 'enemy_health_reference.inc', 'enemy_health_target.inc', 'first_person.inc', 'first_person_resources.inc', 'first_person_draw.inc'):
             self.assertTrue((stage / 'source/program' / name).is_file(), 'Missing staged hook: '+name)
             self.assertEqual((stage / 'source/program' / name).read_bytes(), (ROOT / 'source/game' / name).read_bytes())
         objects = stage / 'build'; objects.mkdir(); stale = objects / 'old.o'; stale.write_bytes(b'stale')

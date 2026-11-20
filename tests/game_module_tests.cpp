@@ -57,6 +57,8 @@ void test_ResolutionMap(int,int,int*,int*);
 void test_FrustumUpdate(void*);
 void test_SceneSubmit();
 void test_SceneDraw();
+void test_FirstPersonWorldDraw(exl::hook::InlineFloatCtx*);
+void test_FirstPersonSpriteView(exl::hook::InlineFloatCtx*);
 int test_CharacterSkin(void*,void*);
 void test_CharacterDraw(void*,void*,const float*,unsigned);
 void test_CharacterFrameEnd(void*,unsigned);
@@ -94,9 +96,10 @@ int test_CharacterSkin(void* actor,void* chain){return character_skin_probe?char
 void test_CharacterDraw(void* actor,void* chain,const float* view,unsigned flags){if(character_draw_probe)character_draw_probe(actor,chain,view,flags);}
 void test_CharacterFrameEnd(void*,unsigned){if(character_frame_probe)character_frame_probe();}
 void test_CharacterTextureFree(void* ctx,unsigned id){if(character_free_probe)character_free_probe(ctx,id);}
-void test_CharacterTextureGroup(void*,unsigned,unsigned){}
-void test_CharacterTextureMasked(void*,unsigned,unsigned,unsigned){}
-void test_CharacterTextureSweep(void*){}
+void (*character_broad_free_probe)()=nullptr;
+void test_CharacterTextureGroup(void*,unsigned,unsigned){if(character_broad_free_probe)character_broad_free_probe();}
+void test_CharacterTextureMasked(void*,unsigned,unsigned,unsigned){if(character_broad_free_probe)character_broad_free_probe();}
+void test_CharacterTextureSweep(void*){if(character_broad_free_probe)character_broad_free_probe();}
 void test_CharacterMenuDestroy(void*){}
 void test_CharacterRendererDestroy(){if(character_destroy_probe)character_destroy_probe();}
 std::uintptr_t test_CharacterRendererInitialize(void*,void*,unsigned,unsigned,unsigned){return 0;}
@@ -257,7 +260,8 @@ re4::ViewVec3 laser_endpoint{0,0,-1000};
 bool native_target_probe=false;
 void* native_trace_target=nullptr;
 void test_CameraBasis(void*,void* out){++basis_native_calls;std::memcpy(out,&native_basis,sizeof(native_basis));}
-void test_ModelSubmit(void* model){submitted_models.push_back(model);}
+void (*model_submit_probe)(void*)=nullptr;
+void test_ModelSubmit(void* model){submitted_models.push_back(model);if(model_submit_probe)model_submit_probe(model);}
 void test_WeaponLaser(void* weapon,unsigned draw,unsigned reuse,unsigned){
     ++laser_native_calls;laser_draw_seen=draw;laser_reuse_seen=reuse;
     if(!(reuse&1)){
@@ -371,7 +375,10 @@ void test_SceneSubmit(){
     auto* state=*reinterpret_cast<std::uint8_t**>(main_base+0xB1AE08);
     if(state){auto* flags=reinterpret_cast<std::uint32_t*>(state+0x7C);shadow_flags_seen=*flags;*flags|=0x400;}
 }
-void test_SceneDraw(){test_SceneSubmit();}
+void (*scene_draw_probe)()=nullptr;
+[[maybe_unused]] void test_FirstPersonWorldDraw(exl::hook::InlineFloatCtx*){}
+[[maybe_unused]] void test_FirstPersonSpriteView(exl::hook::InlineFloatCtx*){}
+void test_SceneDraw(){if(scene_draw_probe)scene_draw_probe();else test_SceneSubmit();}
 bool consume_aim_axes=false;
 int seen_aim_x=0,seen_aim_y=0;
 float aim_full_scale=63,cached_aim_yaw=0,cached_aim_pitch=0,native_pitch_sign=1;
@@ -509,7 +516,7 @@ struct Fixture {
         enemy_health_fade.reset();enemy_health_fade_generation=0;enemy_health_fade_seen=enemy_health_fade_tick=enemy_health_fade_frame=0;
         enemy_health_fade_actor=0;enemy_health_fade_character=0;
         fps_override_count=0;reticle_draw_count=0;
-        main_view_actor=nullptr;
+        fps_profile_ready=false;
         health_color_probe=false;gx_colors.clear();native_target_probe=false;native_trace_target=nullptr;
         modern_probe=false;grenade_native_order=false;grenade_release_position={};modern_original_updates=modern_original_roots=modern_original_poses=0;modern_root_observer=nullptr;
         aim_raise_native_calls=aim_raise_native_change=0;
@@ -1037,8 +1044,8 @@ int main(){
         publish_view_settings();unified_pitch_actor=reinterpret_cast<std::uintptr_t>(f.actor);unified_pitch=0;
         CameraInput::Callback(f.camera());
         if(gate==0){
-            assert(near(camera_collision_input.eye0.x,100)&&near(camera_collision_input.eye0.y,1900)&&near(camera_collision_input.eye0.z,300));
-            assert(first_person_frame.load()==view_frame.load());
+            assert(!std::memcmp(&camera_collision_input,&native_profile,sizeof(native_profile)));
+            assert(!first_person_frame.load());
         }else if(gate==1||gate==2||gate==3||gate==8||gate==9){
             re4::ViewQfpsOutput original;assert(re4::third_person_view(native_profile,1.15f,original));
             assert(std::memcmp(&camera_collision_input,&original,sizeof(original))==0);
@@ -1575,7 +1582,7 @@ int main(){
         settings.third_person_distance=1;CameraInput::Callback(f.camera());
         assert(std::memcmp(&camera_collision_input,&native_profile,sizeof(native_profile))==0);
         settings.third_person_distance=1.35f;settings.first_person=true;CameraInput::Callback(f.camera());
-        assert(near(camera_collision_input.eye0.x,100)&&near(camera_collision_input.eye0.y,1900)&&near(camera_collision_input.eye0.z,300));
+        assert(!std::memcmp(&camera_collision_input,&native_profile,sizeof(native_profile)));
         assert(near(camera_collision_input.target.x-camera_collision_input.eye0.x,500));
     }
     for(unsigned routine:{6u,11u,15u})for(unsigned phase:{1u,2u}){
@@ -1662,13 +1669,9 @@ int main(){
         assert(first_person_frame.load()==0); // Disabled means exact original output.
         settings.first_person=true;settings.analog_enabled=false;settings.free_camera=false;
         CameraInput::Callback(f.camera());
-        assert(near(camera_collision_input.eye0.x,100)&&near(camera_collision_input.eye0.y,1900)&&near(camera_collision_input.eye0.z,300));
-        assert(std::memcmp(&camera_collision_input.eye0,&camera_collision_input.eye1,sizeof(re4::ViewVec3))==0);
-        assert(near(camera_collision_input.target.x-camera_collision_input.eye0.x,500));
-        assert(near(camera_collision_input.target.y-camera_collision_input.eye0.y,-425));
-        assert(camera_collision_input.fov==native_profile.fov&&camera_collision_input.roll==native_profile.roll);
-        assert(first_person_frame.load()==view_frame.load());
-        publish_graphics_diagnostics();assert(control.fps_overrides==1);
+        assert(!std::memcmp(&camera_collision_input,&native_profile,sizeof(native_profile)));
+        assert(!first_person_frame.load()); // No qualified render resources in this fixture.
+        publish_graphics_diagnostics();assert(control.fps_overrides==0);
         control.raw_rx=1;game_test::tick+=320'000;CameraInput::Callback(f.camera());
         for(unsigned n=0;n<30;++n){game_test::tick+=320'000;CameraInput::Callback(f.camera());}
         assert(f.look()[1]<-1); // FPS enables continuous orbit independently of analog/free toggles.
@@ -1676,7 +1679,7 @@ int main(){
         game_test::tick+=320'000;CameraInput::Callback(f.camera());assert(f.look()[0]==0&&f.look()[1]==0);
         // FPS cannot restore its cached pre-aim orbit after the native handoff.
         submit_models=true;SceneSubmit::Callback();
-        assert(submitted_models.size()==2&&submitted_models[0]==f.weapon&&submitted_models[1]==f.other_model);
+        assert(submitted_models.size()==3&&submitted_models[0]==f.actor&&submitted_models[1]==f.weapon&&submitted_models[2]==f.other_model);
         ModelSubmit::Callback(f.actor);assert(submitted_models.back()==f.actor); // Independent shadow/outside submit scope remains native.
         submitted_models.clear();settings.first_person=false;publish_view_settings();SceneSubmit::Callback();
         assert(submitted_models.size()==3&&submitted_models[0]==f.actor);
@@ -1705,7 +1708,7 @@ int main(){
         CameraInput::Callback(f.camera());
         assert(game_test::camera_x==7&&game_test::camera_y==-9&&axes[0]==7&&axes[1]==-9);
         assert(near(gyro_pending.yaw,0.2f)&&near(gyro_pending.pitch,0.3f));
-        assert(first_person_frame.load()==view_frame.load());
+        assert(!first_person_frame.load());
         WeaponLaser::Callback(f.weapon,1,0,0);HudDraw::Callback(nullptr);
         assert(laser_native_calls==1&&laser_draw_seen==1&&laser_reuse_seen==0);
         assert(hud_native_calls==1&&ortho_native_calls==0&&hud_rects.empty()); // Current simulation has not been displayed yet.
@@ -1743,7 +1746,7 @@ int main(){
         for(unsigned routine:{6u,11u,15u})for(unsigned phase:{1u,2u}){
             f.actor[0x115]=routine;f.actor[0x116]=phase;f.actor[0x117]=1;f.camera()[0x26C]=0;
             f.flags()=routine==11?(0x800ull):0x10;
-            CameraInput::Callback(f.camera());assert(first_person_frame.load()==view_frame.load());
+            CameraInput::Callback(f.camera());assert(!first_person_frame.load());
         }
         f.actor[0x115]=11;f.actor[0x116]=1;f.flags()=0x800ull;settings.gyro_enabled=true;
         settings.left_deadzone=0;control.raw_lx=0.5f;control.raw_ly=0.5f;
@@ -1776,16 +1779,15 @@ int main(){
         Fixture f;f.view_mode();settings.first_person=true;
         native_basis={{{0,0,2,30},{0,3,0,20},{-4,0,0,10}}};
         CameraInput::Callback(f.camera());
-        assert(basis_native_calls==1&&near(camera_collision_input.eye0.x,-72.5f));
-        assert(near(camera_collision_input.eye0.y,1880.f/3)&&near(camera_collision_input.eye0.z,35));
+        assert(basis_native_calls==1&&!std::memcmp(&camera_collision_input,&native_profile,sizeof(native_profile)));
         assert(camera_collision_input.fov==50&&camera_collision_input.roll==0.2f);
     }
     {
         Fixture f;f.view_mode();settings.first_person=true;f.aim();
         f.actor[0x115]=11;f.actor[0x116]=2;f.flags()=0x800ull;f.camera()[0x26C]=0;
-        for(unsigned recovery=0;recovery<5;++recovery){f.actor[0x117]=recovery;CameraInput::Callback(f.camera());assert(first_person_frame.load()==view_frame.load());}
+        for(unsigned recovery=0;recovery<5;++recovery){f.actor[0x117]=recovery;CameraInput::Callback(f.camera());assert(!first_person_frame.load());}
         f.actor[0x115]=6;f.actor[0x116]=4;f.flags()=0;game_test::native_aim=0;f.camera()[0x26C]=2;
-        CameraInput::Callback(f.camera());assert(first_person_frame.load()==view_frame.load()); // Native generic reload remains FPS.
+        CameraInput::Callback(f.camera());assert(!first_person_frame.load()); // Cold reload still needs render-ready geometry.
     }
     for(unsigned style:{1u,2u,4u}){
         Fixture f;f.actor[0x114]=9;f.actor[0x115]=99; // Menus/QTE remain remapped too.

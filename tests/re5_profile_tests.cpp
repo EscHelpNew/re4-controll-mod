@@ -1,4 +1,4 @@
-#include "re5/profile.hpp"
+#include "re5/identity_profile.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -29,5 +29,12 @@ int main(){
  assert(offset<0x1CF8CC8>()==0x1CF8CC8&&legacy_offset(0x1234)==0);
  selected_build=Build::Latest;assert(offset<0x7CA660>()==0x7CA660);
  assert(!matches(sdk.data(),sdk.size()));
+ for(auto build:{Build::Latest,Build::Legacy}){
+  const auto mandatory=verified_words(build,false),core=verified_words(build,true),full=verified_words(build,true,true);
+  assert(mandatory<core&&core<full);
+  assert(verified_identity(build,2,mandatory,1)&&verified_identity(build,2,core,2)&&verified_identity(build,2,full,0));
+  assert(!verified_identity(build,2,core,0)&&!verified_identity(build,2,full,2)&&!verified_identity(build,2,mandatory,2));
+  assert(!verified_identity(build,1,full,0)&&!verified_identity(build,2,full,3)&&!verified_identity(Build::None,2,full,0));
+ }
  std::puts("RE5 native identity: full Build IDs, module bounds and every protected instruction PASS");
 }

@@ -50,11 +50,11 @@
 
 **Interfaces:** Consumes Task1 types. Produces bounded validated native arm-only descriptor/geometry storage, stable source reference and main-view ownership; proof must define exact packed vertex/primitive/material streams and native lifetime consumers before any production mesh parser.
 
-- [ ] Prove original252100/252180/244A50 packed primitive consumers, strip/fan winding, material/UV/color associations, selector versus connectivity distinction, native Leon/Ada models and ordinary holster model availability. Record exact new main/shadow caller guards.
-- [ ] Write RED parser/ownership cases using hand-built valid packed streams and malformed bounds/weights/material/topology negatives, plus native model read-only roundtrip proof privately.
-- [ ] Implement owned arm subsets without modifying native descriptors/bones. Do not render hands alone as a completed forearm implementation. Qualify current costume/layout and preserve material/texture ownership.
-- [ ] Exercise actual Skin/ModelSubmit/CharacterDraw/frame-end callbacks: body skin remains available; only the local main draw uses arm subsets and transformed actual held geometry. Native/shadow/case/other actors stay original. Test queued prior-scene identity, three-frame slots, renderer teardown and GPU acknowledgement.
-- [ ] Run focused fixtures and original guard verification; commit only qualified source/tests, with private evidence outside Git.
+- [x] Prove original252100/252180/244A50 packed primitive consumers, strip/fan winding, material/UV/color associations, selector versus connectivity distinction, native Leon/Ada models and ordinary holster model availability. Record exact new main/shadow caller guards.
+- [x] Write RED parser/ownership cases using hand-built valid packed streams and malformed bounds/weights/material/topology negatives, plus native model read-only roundtrip proof privately.
+- [x] Implement owned arm subsets without modifying native descriptors/bones. Do not render hands alone as a completed forearm implementation. Qualify current costume/layout and preserve material/texture ownership.
+- [x] Exercise actual Skin/ModelSubmit/CharacterDraw/frame-end callbacks: body skin remains available; only the local main draw uses arm subsets and transformed actual held geometry. Native/shadow/case/other actors stay original. Test queued prior-scene identity, three-frame slots, renderer teardown and GPU acknowledgement.
+- [x] Run focused fixtures and original guard verification; commit only qualified source/tests, with private evidence outside Git.
 
 ### Task 3: RE5 native skin/mesh/held ownership and local-view draw
 
@@ -62,11 +62,11 @@
 
 **Interfaces:** Consumes Task1 sample/transform. Produces exact-profile arm/weapon draw adapter with owned per-player palette/descriptor/index storage and qualified current view/actor/weapon/session.
 
-- [ ] Qualify actual MOD shader vertex declaration, skin weights/indices and shared Sheva arm/body primitive partition. Prove native draw palette/descriptor allocation, command/view ownership, completion/fence lifetime and weapon backlinks/hip visibility. Read original latest+legacy consumers; preserve shared actor+155C palette.
-- [ ] Write RED actual-native callback cases for wrong player/view, stale generations, arm/body mixed triangles, malformed shader/layout, native/shadow/partner draws and pending GPU storage.
-- [ ] Build owned arm subsets and view-specific palette/descriptor data from qualified resources; apply one consistent transform to arms and current held weapon. Preserve native source bones, shared palette, visibility masks, laser and emitters byte-for-byte.
-- [ ] Authenticate every new instruction/caller dependency independently per image. Update reader proof count and independent wire fixture only if profile proof changes; retain strict older-reader mismatch rejection.
-- [ ] Verify both players and both images through actual native callback fixtures and original-image proof; commit the adapter.
+- [x] Qualify actual MOD shader vertex declaration, skin weights/indices and shared Sheva arm/body primitive partition. Prove native draw palette/descriptor allocation, command/view ownership, completion/fence lifetime and weapon backlinks/hip visibility. Read original latest+legacy consumers; preserve shared actor+155C palette.
+- [x] Write RED actual-native callback cases for wrong player/view, stale generations, arm/body mixed triangles, malformed shader/layout, native/shadow/partner draws and pending GPU storage.
+- [x] Build owned arm subsets and view-specific palette/descriptor data from qualified resources; apply one consistent transform to arms and current held weapon. Preserve native source bones, shared palette, visibility masks, laser and emitters byte-for-byte.
+- [x] Authenticate every new instruction/caller dependency independently per image. Update reader proof count and independent wire fixture only if profile proof changes; retain strict older-reader mismatch rejection.
+- [x] Verify both players and both images through actual native callback fixtures and original-image proof; commit the adapter.
 
 ### Task 4: Camera, source/session staging and native actions
 
@@ -74,18 +74,77 @@
 
 **Interfaces:** Consumes per-engine qualified viewmodel draw storage and Task1 state. Produces staged first-person camera/presentation snapshots matching the scene/command being rendered, with a stable anatomical eye height and authoritative action transitions.
 
-- [ ] Write RED installed-callback checks for stable eyes while walking/looking, centered actual sight/ray, native recoil, lower-right reload despite held aim, source frame vs displayed scene, disable/reenable, weapon/actor/costume changes and scope/native handoff.
-- [ ] Integrate the existing first-person toggle. Drive pose from authoritative native action; leave gameplay muzzle/ray, weapon timing, damage and collisions unchanged. Any needed visual flash/shell alignment requires a separate draw-only qualified route.
-- [ ] Qualify FPS ordinary strafe/body heading separately; do not remove32third-person protection gates. Preserve aim/knife/reload movement and independent player settings.
-- [ ] Run real callback, view/pose, ballistic/emitter, native ownership/GPU lifetime and third-person regression fixtures. No completion claim from geometry-only tests.
-- [ ] Commit integration with exact limitations documented.
+- [x] Write RED installed-callback checks for stable eyes while walking/looking, centered actual sight/ray, native recoil, lower-right reload despite held aim, source frame vs displayed scene, disable/reenable, weapon/actor/costume changes and scope/native handoff.
+- [x] Integrate the existing first-person toggle. Drive pose from authoritative native action; leave gameplay muzzle/ray, weapon timing, damage and collisions unchanged. Any needed visual flash/shell alignment requires a separate draw-only qualified route.
+- [x] Qualify FPS ordinary strafe/body heading separately; do not remove32third-person protection gates. Preserve aim/knife/reload movement and independent player settings.
+- [x] Run real callback, view/pose, ballistic/emitter, native ownership/GPU lifetime and third-person regression fixtures. No completion claim from geometry-only tests.
+- [x] Commit integration with exact limitations documented.
 
 ### Task 5: Version, verification, independent review and delivery
 
 **Files:** `include/re4/version.hpp`, compatible diagnostic allowlists/fixtures, concise release docs and current guides. Preserve earlier immutable release assets.
 
-- [ ] Bump to0.28.33 before the first new delivery; synchronize app/overlay/module and independent proof/version assertions. Keep in-progress work unshipped until both engine adapters meet the approved behavior.
-- [ ] Run complete `python build.py --test`, original guard proof, module/overlay/NRO builds, package validation and public source/history/archive audit. Review the entire implementation independently; reproduce material findings RED/GREEN and rerun affected/full checks as appropriate.
-- [ ] Prepare a frozen candidate and manually transfer through the user-enabled Local Update service only when available; no automatic restart or netloader probes.
+- [x] Bump to0.28.33 before the first new delivery; synchronize app/overlay/module and independent proof/version assertions. Keep in-progress work unshipped until both engine adapters meet the approved behavior.
+- [x] Run complete `python build.py --test`, original guard proof, module/overlay/NRO builds, package validation and public source/history/archive audit. Review the entire implementation independently; reproduce material findings RED/GREEN and rerun affected/full checks as appropriate.
+- [x] Prepare a frozen candidate and manually transfer through the user-enabled Local Update service only when available; no automatic restart or netloader probes.
 - [ ] Have the user install full matching game modules/overlays and verify RE4 and RE5 independently: corner hold, aim/fire, reload corner, knife, movement/turning, close walls, native scopes, return to third person. Record actual accepted model/player/weapon scope without extending it to untested split-screen/costumes.
 - [ ] Finish the requested functionality; report actual verification and remaining material limits. Public release remains a separate explicit action unless requested during this work.
+
+
+## Implementation checkpoint (2026-11-20)
+
+Both native adapters are implemented on the existing first-person switch. Reload
+has immediate lower-right priority even with aim held. Displayed arms and weapon
+use owned draw data; native gameplay bones, projectiles and emitters stay original.
+Native scopes and unqualified layouts/actions retain their native presentation.
+The original RE4 replay covers eight Leon/Ada body outfits and WEP01 geometry;
+RE5 default Chris/Sheva primitives and both supported executable profiles have
+callback and original-image checks. These are source/host qualifications, not
+console acceptance of every model or weapon effect.
+
+Independent per-engine and whole-branch reviews were completed. Reproduced
+lifetime, queued-view, allocation, HUD and steady-aim direction findings were
+fixed and regraded. Steady RE5 aim now passes a two-point barrel/physical-hit/FX
+projection check at level and +/-15 degrees for both players and both profiles,
+including a nonzero hand attachment offset and separate recoil.
+
+RE5 identity ABI2 has exactly three modes: full core/effects (10545 verified
+words, flags0), core with native effects (5636, flags2), and mandatory controls
+without effective first-person rendering (3145, flags1). No failed optional hash
+bypasses core authentication. Full image admission installs66 RE5 hooks within
+an81-slot pool. The RE4 build uses70/81 slots. Source, profile readers, build
+staging and engine changes are integrated in one atomic commit so intermediate
+reader/adapter combinations are never delivered.
+
+Version0.28.33 remains an unpublished candidate. The immutable0.28.32 release
+continues to describe its actual third-person console acceptance. Delivery and
+separate first-person checks in RE4 and RE5 remain outstanding.
+
+
+### Final automated verification
+
+The fresh full command `python build.py --test --module --overlay --nro --jobs 4`
+passed151/151 host cases, then built all three modules, all three overlays and
+the candidate NRO. The result index is `build/tests/run-xc1qmr7y/results.json`.
+The Python entry includes199 unittest cases. Actual hook ABI and RE4 writable
+IPC placement checks passed. Coverage was not recalculated.
+
+Read-only original-image checks passed the RE4 compiled matcher after15711
+relative relocations and both RE5 matchers after246619 relocations each, including
+negative instruction/pointer/wire cases. The separately compiled RE5 FX adapter
+and its native original-data replay passed. The prior public0.28.32 files and
+accepted NRO digest remain unchanged.
+
+Package validation confirmed the exact allowlist, manifest digests, NACP/version
+and identical standalone/BRIDGE/GAME images. Public source/history/archive audit
+returned no findings. The frozen local candidate is15947715bytes, SHA256
+`5a07ca1f4d2f28749bc59850144d72fa53ef03cc16aedf4d30d4221111e5e523`.
+It remains a console-test candidate, without first-person hardware acceptance
+or a public release claim.
+
+
+Both BRIDGE and GAME were transferred to the user-enabled local server and
+acknowledged with the frozen SHA256 above. No RUN or automatic restart request
+was sent. The running app was still0.28.32 at the pre-transfer STATUS check;
+manual reopen, full module/overlay installation and actual gameplay acceptance
+are separate from verified file delivery.

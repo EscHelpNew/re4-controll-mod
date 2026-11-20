@@ -1,9 +1,26 @@
-# Resident Evil 5 controls — 0.28.32
+# Resident Evil 5 controls — 0.28.33 candidate
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
 **RE4 / RE5** with **L/R**; RE5 has the gray crosshair5 page. English and Russian
 are available. [Русские примечания к релизу](releases/v0.28.32.md).
+
+## First-person candidate
+
+The local 0.28.33 candidate adds visible native arms and the current qualified
+weapon through the existing **First-person view** switch. Ordinary hold and
+reload stay at the lower right, including reload while holding aim. Aiming and
+firing use a smooth centered composition with native animation. Enable the
+setting separately for each local player. The actual native-hit marker still
+tracks the real shot and can be off center with parallax or recoil.
+
+Install the matching app, full game module and overlay before testing. Native
+scopes keep their own view and zoom. Unsupported weapons, costumes and scripted
+handoffs retain native presentation. Only the wp02 handgun resource has a
+separately qualified RE5 flash/flame adjustment; an inventory-name mapping and
+other weapon effects are not claimed. Automated checks cover both players and
+both executable profiles. Actual first-person alignment, clipping, reload
+comfort, frame cost and split-screen still need console verification.
 
 ## Supported images
 
@@ -14,9 +31,10 @@ Title ID: `010018100CD46000`.
 | v196608 | `4E46401BF2FE53A44B69CC07FD951FE6` | Exact native profile; host regression coverage |
 | v65536 / v131072 | `C517ECBB79DE97338E98147A6B5B5F2B` | Same older main; host coverage and accepted v0.28.32 aim-and-walk console test |
 
-Each profile validates its own GNU note and 3115 protected immutable words before
-installing 52 hooks. Both require the same exact SDK identity and 30 protected
-SDK words. Unknown or conflicting images remain inactive. The installed older
+Each profile validates its own main and SDK identity before installing controls.
+First-person rendering and its effects have additional independent checks;
+unavailable optional code keeps the qualified native controls and camera.
+Unknown or conflicting mandatory images remain inactive. The installed older
 main and translation are preserved; the installer does not replace game archives.
 
 ## Install and update
@@ -28,7 +46,7 @@ main and translation are preserved; the installer does not replace game archives
    with **L/R**, then **Install / update mod**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check version **0.28.32**.
+   update to unload any cached older copy. Check candidate version **0.28.33**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

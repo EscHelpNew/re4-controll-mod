@@ -118,7 +118,7 @@ def module():
     profile = ROOT / 'profiles/010099A00BC1E000/npdm.json'
     (stage / 'config.json').write_text(profile.read_text(encoding='utf-8'), encoding='utf-8')
     shutil.copy2(ROOT / 'source/game/module.cpp', stage / 'source/program/main.cpp')
-    for name in ('modern_move.inc','character_appearance.inc','case_rotation.inc','character_pack_budget.inc','aim_raise.inc','scoped_aim.inc','enemy_health.inc','enemy_health_reference.inc','enemy_health_target.inc','grenade_spot.inc','pickup_confirmation.inc','startup_logos.inc','dpad_weapons.inc','weapon_popup.inc','weapon_popup_native_text.inc','inventory_damage.inc','inventory_damage_native_text.inc','extended_upgrade.inc','money_bonus.inc','ammo_counter.inc','health_name.inc'):
+    for name in ('modern_move.inc','character_appearance.inc','case_rotation.inc','character_pack_budget.inc','aim_raise.inc','scoped_aim.inc','enemy_health.inc','enemy_health_reference.inc','enemy_health_target.inc','grenade_spot.inc','pickup_confirmation.inc','startup_logos.inc','dpad_weapons.inc','weapon_popup.inc','weapon_popup_native_text.inc','inventory_damage.inc','inventory_damage_native_text.inc','extended_upgrade.inc','money_bonus.inc','ammo_counter.inc','health_name.inc','first_person.inc','first_person_resources.inc','first_person_draw.inc'):
         shutil.copy2(ROOT / 'source/game' / name, stage / 'source/program' / name)
     core = stage / 'source/re4-core'
     core.mkdir(exist_ok=True)

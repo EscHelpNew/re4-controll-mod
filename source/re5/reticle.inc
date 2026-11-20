@@ -57,6 +57,8 @@ void draw_marker(NativeGui& gui,std::uintptr_t command,re5::Viewport viewport,co
   gui_api.post(reinterpret_cast<void*>(poly),draw);
  }
 }
+enum class DisplayProjection {Native,Presented,Unavailable};
+DisplayProjection viewmodel_projection(const ControlFrame&,std::uintptr_t,unsigned,re5::Matrix&,re5::Matrix&);
 HOOK_DEFINE_TRAMPOLINE(Re5CockpitDraw){static void Callback(void* cockpit_pointer,void* command_pointer){
  Orig(cockpit_pointer,command_pointer);
  if(!game_active.load(std::memory_order_acquire)||!hud_allowed())return;
@@ -73,7 +75,9 @@ HOOK_DEFINE_TRAMPOLINE(Re5CockpitDraw){static void Callback(void* cockpit_pointe
  auto& ray=rays[f.player.local_player];const auto now=svcGetSystemTick();
  if(!ray.valid||ray.actor!=actor||ray.generation!=f.generation||ray.input_frame!=f.frame||now<ray.tick||now-ray.tick>1920000||ray.drawn[viewport_index]==ray.sequence)return;
  re5::Viewport viewport;if(!memory.get(command,0x144,viewport.left)||!memory.get(command,0x148,viewport.top)||!memory.get(command,0x14C,viewport.right)||!memory.get(command,0x150,viewport.bottom))return;
- const auto view=gui_api.view(camera),projection=gui_api.perspective(camera);
+ re5::Matrix view{},projection{};const auto displayed=viewmodel_projection(f,camera,viewport_index,view,projection);
+ if(displayed==DisplayProjection::Unavailable)return;
+ if(displayed==DisplayProjection::Native){view=gui_api.view(camera);projection=gui_api.perspective(camera);}
  re5::ScreenPoint point;if(!re5::project(view,projection,ray.endpoint,viewport,point))return;
  std::array<re5::MarkerRect,4> rectangles;const auto count=re5::marker_rectangles(point,viewport,unsigned(f.settings.reticle),unsigned(f.settings.reticle_size),rectangles);if(!count)return;
  ray.drawn[viewport_index]=ray.sequence;draw_marker(native_gui[f.player.local_player],command,viewport,rectangles,count);

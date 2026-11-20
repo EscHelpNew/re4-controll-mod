@@ -47,7 +47,7 @@ bool same_camera_follow_frame(const ControlFrame& frame,const ControlFrame& acce
 }
 bool camera_follow_source(CameraFollowSlot& slot,std::uintptr_t camera,const ControlFrame& frame){
  if(slot.camera!=camera||!same_camera_follow_frame(frame,slot.frame)||!framing_mode(frame,camera,slot.component))return false;
- re5::Settings settings;if(!controls_snapshot.read(settings))return false;
+ re5::Settings settings;if(!runtime_settings(settings))return false;
  const auto& current=settings.players[frame.player.local_player];
  if(!current.analog_enabled||!current.unified_controls||!current.free_camera||current.first_person
   ||current.third_person_distance!=slot.frame.settings.third_person_distance

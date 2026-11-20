@@ -1,0 +1,570 @@
+#include "first_person_mesh.inc"
+namespace fps {
+using Address=std::uintptr_t;
+using Matrix=re5::Matrix;
+using Rect=re5::Viewport;
+using Prepare=void(*)(Address,Address);
+using Draw=void(*)(Address,Address,Address,Address,const float*,unsigned,unsigned);
+struct Native {
+ Prepare prepare=nullptr;
+ unsigned (*state)(Address,Address)=nullptr;
+ Draw draw=nullptr;
+ void (*view)(Address,const Matrix*,const Matrix*,const Rect*,float)=nullptr;
+ Address (*equipped)(void*,Address)=nullptr;
+ void (*push)(Address,unsigned)=nullptr;void (*pop)(Address,unsigned)=nullptr;
+ void (*euler)(void*,const float*)=nullptr;
+} api;
+struct Scene {
+ Address stage=0;int index=-1;unsigned room=0;
+ bool operator==(const Scene& other)const{return stage==other.stage&&index==other.index&&room==other.room;}
+};
+bool scene(Scene& s){
+ return memory.get(main_base,re5::profile::offset<0x1CF7A40>(),s.stage)&&memory.get(s.stage,0x2c,s.index)&&s.index>=0&&s.index<64
+  &&memory.get(s.stage,std::size_t(s.index)*0x5f40+0x2af00,s.room);
+}
+struct Pass {
+ Address command=0,manager=0,camera=0,actor=0,renderer=0,item=0,weapon=0;
+ unsigned view=0,serial=0,depth=0,action=0;Scene scene{};ControlFrame frame{};
+};
+bool admission(Pass& p){
+ Address owner=0,component=0,ordinary=0;
+ if(!first_person_verified||!api.equipped||p.frame.scope||!ordinary_camera(p.actor,0,ordinary)||ordinary!=p.camera)return false;
+ if(!memory.get(p.camera,0xda0,component)||!memory.get(component,0x130,owner)||owner!=p.actor
+  ||!memory.get(p.actor,0x1b40,p.action)||!first_person_action(p.action))return false;
+ std::uint8_t forbidden=1;float blend=1;std::uint16_t type=0;Address action=0;
+ if(!memory.get(p.actor,8,type)||type!=0x201||!memory.get(p.actor,0x1b60,action)||!memory.get(action,0x30,owner)||owner!=p.actor
+  ||!memory.get(p.actor,0x1a71,forbidden)||forbidden||!memory.get(p.actor,0x1b4c,forbidden)||forbidden
+  ||!memory.get(p.actor,0x1ab0,forbidden)||forbidden||!memory.get(component,0x197,forbidden)||forbidden
+  ||!memory.get(p.camera,0x2ec1,forbidden)||forbidden||!memory.get(p.camera,0x344,blend)||!std::isfinite(blend)||blend>0)return false;
+ p.item=api.equipped(nullptr,p.actor);
+ return p.item&&memory.get(p.item,0x30,p.weapon)&&p.weapon!=p.actor&&memory.get(p.weapon,0x48,owner)&&owner==p.actor
+  &&memory.get(p.weapon,0x1a10,owner)&&owner==p.actor;
+}
+bool identify(Address command,Address manager,unsigned view,Pass& p){
+ if(!game_active.load(std::memory_order_acquire)||!settings_loaded.load(std::memory_order_acquire)||view>=2||!api.equipped)return false;
+ re5::Settings settings;if(!runtime_settings(settings)||(!settings.players[0].first_person&&!settings.players[1].first_person))return false;
+ Address current=0;std::uint64_t tag=0;std::uint8_t enabled=0;
+ p.command=command;p.view=view;p.manager=manager;
+ if(!memory.get(main_base,re5::profile::offset<0x26A8550>(),current)||current!=manager
+  ||!memory.get(manager,0x60+view*0x200,enabled)||!enabled||!memory.get(manager,0x48+view*0x200,p.camera)||!memory.get(p.camera,0x130,p.actor)
+  ||!ordinary_camera(p.actor,0,current)||p.camera!=current||!fresh_frame(p.actor,p.frame)
+  ||p.frame.player.local_player>1||!p.frame.settings.first_person||!settings.players[p.frame.player.local_player].first_person||p.frame.scope
+  ||!memory.get(command,0x210,tag)||(tag>>48)!=1||((tag>>32)&255)!=view
+  ||!memory.get(command,0x60df8,p.depth)||!p.depth||!scene(p.scene)
+  ||!memory.get(main_base,re5::profile::offset<0x26A96A0>(),p.renderer)||!memory.get(p.renderer,0x67934,p.serial)
+)return false;
+ return admission(p);
+}
+bool same(const Pass& a,const Pass& b){
+ return a.actor==b.actor&&a.weapon==b.weapon&&a.item==b.item&&a.command==b.command&&a.camera==b.camera
+  &&a.manager==b.manager&&a.view==b.view&&a.scene==b.scene&&a.renderer==b.renderer&&a.serial==b.serial
+  &&a.action==b.action&&a.frame.presentation_epoch==b.frame.presentation_epoch&&a.frame.frame==b.frame.frame&&a.frame.generation==b.frame.generation&&a.frame.player.command==b.frame.player.command;
+}
+struct Gpu {
+ Address model=0,primitive=0,index=0;unsigned count=0;
+ Address world_begin=0,set_begin=0,set_end=0;unsigned light_bytes=0;
+};
+struct Pool {
+ unsigned* cursor=nullptr;unsigned used=0,amount=0;Address begin=0;
+ bool plan(Address renderer,unsigned counter,unsigned limit,Address base,unsigned count,unsigned unit,unsigned headroom){
+  const Address word=renderer+counter;unsigned capacity=0;
+  if((word&3)||!writable(nullptr,word,4)||!memory.get(renderer,limit,capacity)||capacity>INT32_MAX||!count||!base)return false;
+  cursor=reinterpret_cast<unsigned*>(word);used=__atomic_load_n(cursor,__ATOMIC_ACQUIRE);amount=count;
+  if(used>=capacity||count>=capacity-used||headroom>=capacity-used-count)return false;
+  const auto displacement=std::size_t(used)*unit;
+  if(base>UINTPTR_MAX-displacement)return false;
+  begin=base+displacement;return writable(nullptr,begin,std::size_t(amount)*unit);
+ }
+ bool take(){unsigned expected=used;return __atomic_compare_exchange_n(cursor,&expected,used+amount,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);}
+};
+bool gpu(const Pass& p,const fps_mesh::Resource& body,const fps_mesh::Subset& subset,Gpu& g){
+ const auto command=p.command,renderer=p.renderer;Address defs=0;
+ if(!memory.get(command,0x10,defs)||!writable(nullptr,command+0x28,16))return false;
+ unsigned size=0;
+ for(auto entry:{0xb78u,0xb60u}){
+  Address def=0,defaults=0;std::uint16_t words=0;
+  if(!memory.get(defs,entry,def)||!memory.get(def,0x28,words)||words<(entry==0xb78?24:108)
+   ||!memory.get(def,0x38,defaults)||!memory.range(defaults,unsigned(words)*4))return false;
+  size+=(unsigned(words)*4+255)&~255u;if(entry==0xb78)g.light_bytes=size;
+ }
+ Address ring=0,cpu=0;fps_mesh::Buffer binding;
+ if(!memory.get(renderer,0x106f650+(p.serial%3)*8,ring)||!fps_mesh::buffer(ring,0x1cc4420,binding)
+  ||!memory.get(renderer,0x106f670,cpu)||cpu!=binding.cpu)return false;
+ const unsigned primitive_bytes=subset.count*56;
+ // Native page refills adopt base + oldCursor without realigning it.
+ // Preserve the residue for the next native caller as well as our own view.
+ Address arena=0;const unsigned bytes=(2*size+255+0x2b0+primitive_bytes+4095u)&~4095u;
+ Pool cpu_pool,index_pool;
+ if(!memory.get(renderer,0x6f5f8+(p.serial%3)*8,arena)
+  ||!cpu_pool.plan(renderer,0x6f610,0x6f614,arena,bytes,1,4096)
+  ||!index_pool.plan(renderer,0x106f684,0x106f67c,cpu,subset.index_count,2,3)
+  ||index_pool.used>binding.bytes/2||subset.index_count>binding.bytes/2-index_pool.used)return false;
+ // A native fetch-add commits even on failure. Claim only from each validated
+ // snapshot, leaving an ordinary native page and triangle available. If the
+ // second cursor raced, the first bounded slice dies with its native frame.
+ if(!cpu_pool.take()||!index_pool.take())return false;
+ g.world_begin=(cpu_pool.begin+255)&~Address(255);g.set_begin=g.world_begin+size;g.set_end=g.set_begin+size;
+ g.model=g.set_end;g.primitive=g.model+0x2b0;g.index=index_pool.begin;g.count=subset.count;
+ unsigned serial=0;if(!memory.get(renderer,0x67934,serial)||serial!=p.serial)return false;
+ std::memcpy(reinterpret_cast<void*>(g.model),reinterpret_cast<const void*>(body.rmodel),0x2b0);
+ std::memcpy(reinterpret_cast<void*>(g.model+0xd0),&ring,8);
+ std::memcpy(reinterpret_cast<void*>(g.model+0x90),&g.primitive,8);
+ std::memcpy(reinterpret_cast<void*>(g.model+0x98),&g.count,4);
+ std::memcpy(reinterpret_cast<void*>(g.index),subset.indices.data(),subset.index_count*2);
+ for(unsigned i=0;i<g.count;++i){
+  auto value=subset.primitives[i];
+  unsigned offset=fps_mesh::load<unsigned>(value.data()+24)+unsigned((g.index-cpu)/2);
+  std::memcpy(value.data()+24,&offset,4);
+  std::memcpy(reinterpret_cast<void*>(g.primitive+i*56),value.data(),56);
+ }
+ return true;
+}
+struct Camera {Matrix view{},projection{};Rect rect{};float distance=0;};
+bool camera(Address command,Camera& c){
+ Address payload=0;
+ if(!memory.get(command,0x19f0,payload))return false;
+ payload&=~Address(15);
+ return memory.get(payload,0x70,c.view)&&memory.get(payload,0xb0,c.projection)&&memory.get(payload,0x5c,c.distance)
+  &&std::isfinite(c.distance)&&memory.get(command,0x144,c.rect)&&c.rect.right>c.rect.left&&c.rect.bottom>c.rect.top&&c.rect.right<=16384&&c.rect.bottom<=16384;
+}
+void set_cursor(Address command,Address start,Address end){const Address range[]{start,end};std::memcpy(reinterpret_cast<void*>(command+0x28),range,sizeof(range));}
+re4::ViewmodelMode mode(unsigned action){
+ if(action<=8)return re4::ViewmodelMode::Rest;
+ if(action==0x1f)return re4::ViewmodelMode::Reload;
+ if(action==0x1e)return re4::ViewmodelMode::Fire;
+ if(action>=0x1b&&action<=0x1d)return re4::ViewmodelMode::Aim;
+ if(action>=0x22&&action<=0x27)return re4::ViewmodelMode::Knife;
+ return re4::ViewmodelMode::Native;
+}
+
+using Vec=re5::camera_detail::Vec;
+struct ModelSource {
+ Address model=0,skeleton=0,map=0,materials=0,primitive=0,indices=0,vertices=0,hierarchy=0,local_bind=0,inverse_bind=0;
+ unsigned material_count=0,bone_count=0,palette=0;
+ bool operator==(const ModelSource&)const=default;
+};
+struct Sources {
+ ModelSource body{},gun{};
+ Address actor=0,camera=0,item=0,weapon=0,component=0,neck=0,motion=0,bank=0,ready=0,waist=0,ready_tracks=0,waist_tracks=0;
+ unsigned item_id=0,attachment=0,joint=0,side_joint=0;std::uint16_t order=0;
+ std::uint8_t sex=0,hand=0,status=0;
+ bool operator==(const Sources&)const=default;
+};
+bool model_source(Address unit,ModelSource& s){
+ return memory.get(unit,0x118,s.model)&&s.model&&memory.get(unit,0x8c8,s.skeleton)&&s.skeleton&&memory.get(unit,0x8d0,s.map)
+  &&memory.get(unit,0x128,s.materials)&&memory.get(unit,0x130,s.material_count)&&memory.get(unit,0x8c0,s.bone_count)&&memory.get(unit,0x155c,s.palette)
+  &&memory.get(s.model,0x70,s.hierarchy)&&memory.get(s.model,0x80,s.local_bind)&&memory.get(s.model,0x88,s.inverse_bind)
+  &&memory.get(s.model,0x90,s.primitive)&&memory.get(s.model,0xd0,s.indices)&&memory.get(s.model,0xd8,s.vertices);
+}
+bool sources(Address actor,Address camera,Address item,Address weapon,Sources& s){
+ s={};s.actor=actor;s.camera=camera;s.item=item;s.weapon=weapon;
+ Address owner=0,gun_motion=0,inventory=0;std::uint16_t count=0;
+ return model_source(actor,s.body)&&model_source(weapon,s.gun)&&memory.get(actor,0x1a80,owner)&&owner==camera
+  &&memory.get(camera,0xda0,s.component)&&memory.get(s.component,0x130,owner)&&owner==actor&&memory.get(actor,0x2570,s.neck)
+  &&memory.get(item,0x30,owner)&&owner==weapon&&memory.get(weapon,0x48,owner)&&owner==actor&&memory.get(weapon,0x1a10,owner)&&owner==actor
+  &&memory.get(item,0x20,s.status)&&memory.get(item,8,s.item_id)&&(s.item_id>>8)==1&&(s.item_id&255)<0x90
+  &&memory.get(actor,0x2700,s.sex)&&s.sex<2&&memory.get(actor,0x2701,s.hand)&&s.hand<2
+  &&memory.get(actor,s.hand?0x363c:0x3638,s.side_joint)&&memory.get(weapon,0x50,s.joint)&&s.joint==s.side_joint&&memory.get(weapon,0x54,s.order)
+  &&memory.get(main_base,0x1aaef28,inventory)&&inventory==main_base+0x1cfc510&&memory.get(inventory,(s.item_id&255)*0x50+0x44,s.attachment)
+  &&memory.get(actor,0x15d0,s.motion)&&s.motion&&memory.get(weapon,s.sex?0x15b8:0x15b0,gun_motion)&&gun_motion==s.motion
+  &&memory.get(s.motion,0x70,s.bank)&&memory.get(s.bank,6,count)&&count>0x1a&&count<=4096
+  &&memory.get(s.bank,8+0x1a*8,s.ready)&&s.ready&&memory.get(s.ready,0,s.ready_tracks)
+  &&(count<=0x3d||memory.get(s.bank,8+0x3d*8,s.waist))&&(!s.waist||memory.get(s.waist,0,s.waist_tracks));
+}
+bool current(const Sources& expected){
+ Sources live;return sources(expected.actor,expected.camera,expected.item,expected.weapon,live)&&live==expected;
+}
+struct CameraSample {
+ Address actor=0,command=0,camera=0,item=0,weapon=0;Sources sources{};Scene scene{};
+ std::uint64_t generation=0,frame=0,tick=0;
+ float height=0;re5::CameraPose pose{},native{};
+};
+re5::FrameSnapshot<CameraSample> camera_samples[2];
+bool sample_camera(const ControlFrame& frame,Address camera,const re5::CameraPose& native,std::uint64_t now){
+ const auto actor=frame.player.actor;Scene current;
+ re5::Settings settings;
+ if(!api.equipped||frame.player.local_player>1||!frame.generation||!frame.frame||!runtime_settings(settings)
+  ||!settings.players[frame.player.local_player].first_person||!scene(current))return false;
+ Pass admitted;admitted.actor=actor;admitted.camera=camera;admitted.frame=frame;
+ if(!admission(admitted))return false;
+ const auto item=admitted.item,weapon=admitted.weapon;const auto action=admitted.action;
+ Sources identity;if(!sources(actor,camera,item,weapon,identity))return false;
+ auto& channel=camera_samples[frame.player.local_player];CameraSample sample;
+ const bool previous=channel.read(sample)&&sample.actor==actor&&sample.command==frame.player.command&&sample.camera==camera
+  &&sample.sources.body==identity.body&&sample.sources.neck==identity.neck&&sample.sources.component==identity.component&&sample.generation==frame.generation&&sample.scene==current&&now>=sample.tick&&now-sample.tick<=1920000;
+ if(previous&&sample.frame>frame.frame)return false;
+ Vec root{};if(!memory.get(actor,0x100,root)||!re5::camera_detail::finite(root))return false;
+ float height=sample.height;
+ if(!previous){
+  float head[3]{};if(!head_anchor(actor,head))return false;
+  height=head[1]-root[1];if(!std::isfinite(height)||height<=0||height>10000)return false;
+ }
+ re5::CameraPose result=native;
+ if(action<=8&&frame.settings.free_camera&&frame.settings.unified_controls&&!anchored_pose(frame,camera,native,result))return false;
+ auto direction=re5::camera_detail::subtract(result.target,result.eye);
+ if(frame.settings.free_camera&&!frame.settings.unified_controls){
+  Vec offset{};const bool free=action<=8&&input_unfrozen(actor);
+  if(!orbit_offset(frame,now,free,native,offset))return false;
+  direction=re5::camera_detail::scale(offset,-1.f);
+ }
+ result.eye=root;result.eye[1]+=height;
+ result.target=re5::camera_detail::add(result.eye,direction);
+ const auto forward=re5::camera_detail::subtract(result.target,result.eye),right=re5::camera_detail::cross(forward,result.up);
+ if(!re5::camera_detail::finite(result.eye)||!re5::camera_detail::finite(result.target)||!re5::camera_detail::finite(result.up)
+  ||re5::camera_detail::dot(right,right)<.000001f)return false;
+ sample={actor,frame.player.command,camera,item,weapon,identity,current,frame.generation,frame.frame,now,height,result,native};
+ return channel.publish(sample);
+}
+
+bool affine(const Matrix& m){
+ for(auto& row:m.m)for(float v:row)if(!std::isfinite(v)||std::fabs(v)>1000000.f)return false;
+ return m.m[0][3]==0&&m.m[1][3]==0&&m.m[2][3]==0&&m.m[3][3]==1;
+}
+Matrix product(const Matrix& a,const Matrix& b){
+ Matrix result{};
+ for(unsigned i=0;i<4;++i)for(unsigned j=0;j<4;++j){
+  double v=0;for(unsigned k=0;k<4;++k)v+=double(a.m[i][k])*b.m[k][j];result.m[i][j]=float(v);
+ }
+ return result;
+}
+bool bind(const fps_mesh::Resource& r,unsigned logical,Matrix& result,unsigned& index){
+ std::uint8_t j=255,live=255;Address map=0;
+ if(logical>255||!memory.get(r.rmodel,0x160+logical,j)||j>=r.bone_count
+  ||!memory.get(r.model,0x8d0,map)||!memory.get(map,logical,live)||j!=live)return false;
+ Matrix inverse{};if(!memory.get(r.inverse_bind,j*sizeof(Matrix),inverse)||!affine(inverse))return false;
+ re4::ViewMatrix3x4 transposed{};double restored[3][4];
+ for(unsigned i=0;i<3;++i)for(unsigned k=0;k<4;++k)transposed.m[i][k]=inverse.m[k][i];
+ if(!re4::viewmodel_detail::inverse(transposed,restored))return false;
+ result={};for(unsigned i=0;i<3;++i)for(unsigned k=0;k<4;++k)result.m[k][i]=float(restored[i][k]);
+ result.m[3][3]=1;index=j;return affine(result);
+}
+bool descriptor(Address table,Address& object){
+ // The virtual getter for each admitted uWeapon class is a leaf
+ // ADRP X0 / ADD X0,X0,imm12 / RET. Resolve its native descriptor without
+ // executing a pointer obtained from a potentially stale model.
+ Address fn=0;
+ if(!memory.get(table,0x28,fn)||fn<main_base||fn-main_base>0x1196000-12||(fn&3))return false;
+ std::array<unsigned,3> code{};
+ if(!memory.get(fn,0,code)||(code[0]&0x9f00001f)!=0x90000000||(code[1]&0xffc003ff)!=0x91000000||code[2]!=0xd65f03c0)return false;
+ int pages=int(((code[0]>>5)&0x7ffff)*4+((code[0]>>29)&3));
+ if(pages&(1<<20))pages-=1<<21;
+ object=Address(std::int64_t(fn&~Address(4095))+std::int64_t(pages)*4096+((code[1]>>10)&4095));
+ Address ancestor=object;
+ for(unsigned i=0;i<16&&ancestor>=main_base&&ancestor-main_base<re5::profile::main_size-0x38;++i){
+  if(ancestor==main_base+0x1d780f0)return true;
+  if(!memory.get(ancestor,0x20,ancestor))break;
+ }
+ return false;
+}
+#include "first_person_ready.inc"
+struct Bore {Matrix neutral{},current{};Vec hand_pivot{};unsigned axis=0;float sign=1;};
+bool bore(const Pass& p,const fps_mesh::Resource& body,const fps_mesh::Resource& gun,Bore& result){
+ Address desc=0;unsigned flags=0,id=0,selector=0,hand=0,physical=0;
+ if(!descriptor(gun.table,desc)||!memory.get(desc,0x34,flags)||!memory.get(p.item,8,id)||(id>>8)!=1||(id&255)>=0x90
+  ||!memory.get(main_base,0x1d0f6b0+(id&255)*0x140+0x94,selector)||!memory.get(p.weapon,0x50,hand))return false;
+ const unsigned logical=(flags&0xffff00)==0x13000?17:100;
+ std::uint8_t mapping=255;
+ if(!memory.get(gun.rmodel,0x160+logical,mapping))return false;
+ Matrix bore_bind{},hand_bind{},grip{},root{};
+ if(!bind(gun,mapping==255?0:logical,bore_bind,physical)||!memory.get(gun.bones,physical*0xc0+0x20,result.current)||!affine(result.current)
+  ||!ready_hand(p,body,hand,hand_bind)||!authored_grip(p,id,hand,grip)||!memory.get(p.actor,0xd0,root)||!affine(root))return false;
+ const auto hand_world=product(hand_bind,root);
+ for(unsigned i=0;i<3;++i)result.hand_pivot[i]=hand_world.m[3][i];
+ result.neutral=product(product(bore_bind,grip),hand_world);
+ result.axis=selector==1||selector==2?2u:0u;result.sign=selector==1?1.f:-1.f;
+ return affine(result.neutral);
+}
+bool unit(Vec& v){
+ const float length=std::sqrt(re5::camera_detail::dot(v,v));
+ if(!std::isfinite(length)||length<.00001f)return false;
+ v=re5::camera_detail::scale(v,1/length);return true;
+}
+bool view(const Camera& camera,const Matrix& displayed,const Bore& source,float aim,Matrix& result){
+ using namespace re5::camera_detail;
+ for(auto& row:camera.projection.m)for(float f:row)if(!std::isfinite(f))return false;
+ if(!affine(camera.view)||camera.projection.m[0][0]<=0||camera.projection.m[1][1]<=0||camera.projection.m[2][3]!=-1
+  ||camera.projection.m[3][3]!=0)return false;
+ Vec forward{},up{},anchor{};
+ for(unsigned k=0;k<3;++k){forward[k]=source.sign*source.neutral.m[source.axis][k];up[k]=source.neutral.m[1][k];anchor[k]=source.neutral.m[3][k];}
+ if(!unit(forward)||!unit(up))return false;
+ Vec right=cross(forward,up);if(!unit(right))return false;up=cross(right,forward);
+ if(aim>0){
+  // A deliberate aim turn is already present in the native animated gun.
+  // Carry the authored neutral hand-to-muzzle frame through the stable
+  // commanded yaw/pitch before measuring the remaining pose displacement.
+  Vec command{-displayed.m[0][2],-displayed.m[1][2],-displayed.m[2][2]};
+  if(!unit(command))return false;
+  Vec heading{forward[0],0,forward[2]},toward{command[0],0,command[2]};
+  const float neutral_pitch=std::atan2(forward[1],std::hypot(forward[0],forward[2]));
+  const float command_pitch=std::atan2(command[1],std::hypot(command[0],command[2]));
+  if(!unit(heading)){
+   heading={right[2],0,-right[0]};if(!unit(heading))return false;
+  }
+  if(!unit(toward))toward=heading;
+  const float turn=aim*std::atan2(cross(heading,toward)[1],dot(heading,toward));
+  const Vec pitch_axis=cross(yaw(heading,turn),{0,1,0});
+  const float pitch=aim*(command_pitch-neutral_pitch);
+  auto commanded=[&](Vec v){return rotate(yaw(v,turn),pitch_axis,pitch);};
+  forward=commanded(forward);right=commanded(right);up=commanded(up);
+  anchor=add(source.hand_pivot,commanded(subtract(anchor,source.hand_pivot)));
+ }
+ re4::ViewMatrix3x4 reference{},optical{},delta{};
+ for(unsigned k=0;k<3;++k){reference.m[k][0]=right[k];reference.m[k][1]=up[k];reference.m[k][2]=forward[k];reference.m[k][3]=anchor[k];optical.m[k][k]=1;}
+ const float tangent=1/camera.projection.m[1][1],aspect=camera.projection.m[1][1]/camera.projection.m[0][0];
+ // RE5's optical camera looks down -Z. Build directly in the local optical
+ // frame, then transpose into RE5 row storage and restore its -Z convention.
+ // This equals transpose(delta_world) * native_view and avoids inverting V.
+ const float depth=55.f;
+ if(!re4::viewmodel_matrix(reference,optical,2*std::atan(tangent),aspect,depth,aim,delta))return false;
+ result={};
+ for(unsigned k=0;k<4;++k)for(unsigned j=0;j<3;++j)result.m[k][j]=delta.m[j][k]*(j==2?-1.f:1.f);
+ result.m[3][3]=1;return affine(result);
+}
+struct Slot {
+ std::atomic<std::uint64_t> thread{0};Pass pass{};unsigned nested=0;
+ bool active=false,drawn=false,retired=false;Sources sources{};
+ // Jobs hold a slot lease. A cockpit can finish reading its copied display
+ // after a new scene publishes, so it may withdraw only its own receipt.
+ std::uint64_t last_receipt=0;mutable std::atomic<std::uint64_t> live_receipt{0};
+ bool source_current(std::uint64_t receipt,const Sources& expected)const{
+  if(!receipt||live_receipt.load(std::memory_order_acquire)!=receipt)return false;
+  if(!fps::current(expected)){
+   live_receipt.compare_exchange_strong(receipt,0,std::memory_order_acq_rel);return false;
+  }
+  return live_receipt.load(std::memory_order_acquire)==receipt;
+ }
+ // Native jobs join before the scene end. Readers from unrelated render
+ // passes can still overlap retirement; their leases protect receipt reuse.
+ static constexpr unsigned published=1u<<31;
+ std::atomic<unsigned> readers{0};
+ Address children=0,matrices=0,lights=0;unsigned child_count=0,state_size=0;
+ alignas(16) std::array<std::uint8_t,0x10218> world_state{},native_state{};
+ Matrix world_view{},weapon_view{},projection{};
+ std::uint64_t generation=0,presentation_epoch=0;
+ Scene transition_scene{};re4::ViewmodelTransition transition;
+ fps_mesh::Subset subset{};
+} slots[2];
+bool route(Slot& slot,Address core){
+ Address expected=0,table=0,jobs=0;unsigned workers=0;std::uint8_t serial=0;
+ if(!memory.get(main_base,0x26aa270,expected)||core!=expected||!memory.get(core,0,table)||table!=main_base+0x1cd4560
+  ||!memory.get(main_base,0x26a8ba8,jobs)||!memory.get(jobs,0xa4,workers)||!workers||workers>3
+  ||!memory.get(main_base,0x26a07c0,serial))return false;
+ slot.child_count=!serial&&workers>1?workers:0;slot.children=core+0x1850;
+ return !slot.child_count||memory.range(slot.children,slot.child_count*0x67610);
+}
+bool owns_submission(const Slot& slot,Address cmd,Address unit){
+ const auto& p=slot.pass;Address owner=0,ptr=0;std::uint64_t tag=0;unsigned depth=0,frame=0;
+ if(unit!=p.actor&&unit!=p.weapon)return false;
+ if(!memory.get(cmd,0x210,tag)||(tag>>48)!=1||((tag>>32)&255)!=p.view||!memory.get(cmd,0x60df8,depth))return false;
+ if(cmd==p.command){
+  if(slot.thread.load(std::memory_order_acquire)!=thread_id()||(depth!=p.depth&&depth!=p.depth+1))return false;
+ }else{
+  if(cmd<slot.children||cmd-slot.children>=slot.child_count*0x67610||(cmd-slot.children)%0x67610||depth!=1)return false;
+  unsigned ordinal=0;
+  if(!memory.get(cmd,0x98,ordinal)||ordinal!=(cmd-slot.children)/0x67610)return false;
+ }
+ Scene current;
+ const bool accepted=memory.get(cmd,0x19f0,ptr)&&ptr==slot.matrices&&memory.get(cmd,0x1a20,ptr)&&ptr==slot.lights
+  &&memory.get(p.renderer,0x67934,frame)&&frame==p.serial&&scene(current)&&current==p.scene
+  &&memory.get(main_base,0x26a8550,ptr)&&ptr==p.manager&&memory.get(ptr,0x48+p.view*0x200,ptr)&&ptr==p.camera
+  &&memory.get(p.camera,0x130,owner)&&owner==p.actor&&memory.get(p.actor,0x1a80,ptr)&&ptr==p.camera;
+ return accepted&&slot.source_current(slot.last_receipt,slot.sources);
+}
+bool awaiting(const Pass& p,CameraSample& sample){
+ return camera_samples[p.frame.player.local_player].read(sample)&&sample.actor==p.actor&&sample.camera==p.camera
+  &&sample.command==p.frame.player.command&&sample.item==p.item&&sample.weapon==p.weapon&&sample.scene==p.scene
+  &&sample.frame==p.frame.frame&&sample.generation==p.frame.generation;
+}
+bool camera_synced(const CameraSample& s,const Camera& c){
+ const auto aim=re5::camera_detail::subtract(s.native.target,s.native.eye);
+ Vec forward{},eye{};double distance=0;
+ for(unsigned i=0;i<3;++i){
+  forward[i]=-c.view.m[i][2];
+  for(unsigned j=0;j<3;++j)eye[i]-=c.view.m[3][j]*c.view.m[i][j];
+  distance+=double(eye[i]-s.native.eye[i])*(eye[i]-s.native.eye[i]);
+ }
+ auto direction=aim;
+ return distance<.25&&unit(direction)&&unit(forward)&&re5::camera_detail::dot(forward,direction)>.9999f;
+}
+bool optical_view(const re5::CameraPose& pose,Matrix& out){
+ using namespace re5::camera_detail;
+ auto forward=subtract(pose.target,pose.eye);auto right=cross(forward,pose.up);
+ if(!unit(forward)||!unit(right))return false;
+ const auto up=cross(right,forward);out={};
+ for(unsigned i=0;i<3;++i){out.m[i][0]=right[i];out.m[i][1]=up[i];out.m[i][2]=-forward[i];}
+ for(unsigned j=0;j<3;++j)for(unsigned i=0;i<3;++i)out.m[3][j]-=pose.eye[i]*out.m[i][j];
+ out.m[3][3]=1;return affine(out);
+}
+struct Display {Address actor=0,camera=0,command=0,renderer=0;Scene scene{};unsigned view=0,serial=0;
+ std::uint64_t frame=0,generation=0,receipt=0;Matrix optical{},projection{};Sources sources{};};
+re5::FrameSnapshot<Display> displayed[2];
+std::atomic<bool> world_displayed[2];
+void submit(const fps_mesh::Resource& resource,Address command,Address model,const std::array<float,4>& bounds){
+ api.push(command,0);
+ api.prepare(resource.model,command);
+ const auto state=api.state(resource.model,command);
+ api.draw(resource.model,command,model,resource.materials,bounds.data(),0x3f,state);
+ api.pop(command,0);
+}
+bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,std::uint64_t receipt){
+ fps_mesh::Resource body{},gun{};Camera cam;Address shaders=0;
+ std::array<float,4> body_bounds{},gun_bounds{};
+ if(!camera(p.command,cam)||!camera_synced(sample,cam)||!fps_mesh::resource(p.actor,body)||!fps_mesh::resource(p.weapon,gun)
+  ||body.rmodel!=sample.sources.body.model||body.bones!=sample.sources.body.skeleton||gun.rmodel!=sample.sources.gun.model||gun.bones!=sample.sources.gun.skeleton||!memory.get(main_base,re5::profile::offset<0x26A9AF8>(),shaders)
+  ||!memory.get(p.actor,0x4d0,body_bounds)||!memory.get(p.weapon,0x4d0,gun_bounds))return false;
+ for(unsigned i=0;i<3;++i)if(!std::isfinite(body_bounds[i])||!std::isfinite(gun_bounds[i]))return false;
+ body_bounds[3]=gun_bounds[3]=0;
+ if(slot.generation!=p.frame.generation||slot.presentation_epoch!=p.frame.presentation_epoch||slot.sources!=sample.sources||!(slot.transition_scene==p.scene)){
+  slot.transition.reset();slot.generation=p.frame.generation;slot.presentation_epoch=p.frame.presentation_epoch;slot.transition_scene=p.scene;
+ }
+ re4::ViewmodelSample placement;Bore source;Matrix presentation,world;
+ if(!bore(p,body,gun,source)||!slot.transition.update({{p.actor,p.weapon,p.frame.generation},p.frame.frame,p.frame.tick,mode(p.action),true},placement)
+  ||!optical_view(sample.pose,world)||!view(cam,world,source,placement.aim,presentation)||!fps_mesh::build(body,shaders,slot.subset))return false;
+ Pass live;
+ if(!identify(p.command,p.manager,p.view,live)||!same(live,p)||!current(sample.sources))return false;
+ // The full native copy contains the camera, viewport, dirty flags, cached
+ // GPU state and every uniform binding. Native packet capture is immutable.
+ // Local model scopes and the conditional scope inside D13000 need two
+ // additional stack records. The native array ends before the journal.
+ unsigned uniforms=0;std::array<Address,2> prior{};
+ if(!memory.get(p.command,0x28,prior)||!memory.get(p.command,8,uniforms)||uniforms<0x641||uniforms>4096||p.depth>2
+  ||!writable(nullptr,p.command+0x118,0x218+uniforms*16)
+  ||!writable(nullptr,p.command+0x10330+p.depth*0x10218,3*0x10218))return false;
+ const auto bytes=0x218+uniforms*16;auto* live_state=reinterpret_cast<void*>(p.command+0x118);
+ if(repeated&&slot.live_receipt.load(std::memory_order_acquire)==receipt&&slot.state_size==bytes&&!std::memcmp(slot.native_state.data(),live_state,bytes)
+  &&!std::memcmp(&slot.world_view,&world,sizeof(world))&&!std::memcmp(&slot.weapon_view,&presentation,sizeof(presentation))
+  &&!std::memcmp(&slot.projection,&cam.projection,sizeof(cam.projection))){
+  std::memcpy(live_state,slot.world_state.data(),bytes);return true;
+ }
+ // A prior pair already belongs to this native frame. An incompatible
+ // second pass must retain native forwarding and cannot append another pair.
+ if(repeated)return false;
+ Gpu g;if(!gpu(p,body,slot.subset,g))return false;
+ auto set=[&](const Matrix& v,Address start,Address end){
+  set_cursor(p.command,start,end);api.view(p.command,&v,&cam.projection,&cam.rect,cam.distance);set_cursor(p.command,prior[0],prior[1]);
+  Address planes=0,matrices=0;
+  return memory.get(p.command,0x1a20,planes)&&planes==start&&memory.get(p.command,0x19f0,matrices)&&matrices==start+g.light_bytes;
+ };
+ std::memcpy(slot.native_state.data(),live_state,bytes);
+ api.push(p.command,1);
+ const bool world_ready=set(world,g.world_begin,g.set_begin);
+ if(world_ready)std::memcpy(slot.world_state.data(),live_state,bytes);
+ api.pop(p.command,1);if(!world_ready)return false;
+ api.push(p.command,1);
+ const bool weapon_ready=set(presentation,g.set_begin,g.set_end);
+ const bool committed=weapon_ready&&displayed[p.frame.player.local_player].publish({p.actor,p.camera,p.frame.player.command,p.renderer,p.scene,p.view,p.serial,
+  p.frame.frame,p.frame.generation,receipt,world,cam.projection,sample.sources});
+ if(committed){submit(body,p.command,g.model,body_bounds);submit(gun,p.command,gun.rmodel,gun_bounds);}
+ api.pop(p.command,1);
+ if(!committed)return false;
+ // Commit only after both camera payloads and the owned meshes exist. The
+ // ordinary native scene and its child clones inherit the full world state,
+ // including D05E00's new frustum planes and occlusion selector. D01CE0
+ // restores the group's previous state after its normal native join.
+ std::memcpy(live_state,slot.world_state.data(),bytes);slot.world_view=world;slot.weapon_view=presentation;slot.projection=cam.projection;slot.state_size=bytes;
+ slot.matrices=g.world_begin+g.light_bytes;slot.lights=g.world_begin;slot.sources=sample.sources;
+ return true;
+}
+}
+void viewmodel_camera(const ControlFrame& f,std::uintptr_t camera,const re5::CameraPose& native,std::uint64_t now){
+ if(first_person_verified)fps::sample_camera(f,camera,native,now);
+}
+// FX and ordinary unit draws share the same joined main-pass receipt. Copy
+// its accepted transforms while the reader lease protects the slot.
+[[maybe_unused]] bool fps_fx_view(std::uintptr_t command,re5::fps_fx::View& out){
+ auto inverse=[](const re5::Matrix& m){
+  re5::Matrix result{};
+  for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j){
+   result.m[i][j]=m.m[j][i];result.m[3][i]-=m.m[3][j]*m.m[i][j];
+  }
+  result.m[3][3]=1;return result;
+ };
+ for(auto& slot:fps::slots){
+  if(!(slot.readers.load(std::memory_order_acquire)&fps::Slot::published))continue;
+  const unsigned prior=slot.readers.fetch_add(1,std::memory_order_acq_rel);
+  struct Lease {std::atomic<unsigned>& readers;~Lease(){readers.fetch_sub(1,std::memory_order_release);}} lease{slot.readers};
+  if(!(prior&fps::Slot::published))continue;
+  const auto& p=slot.pass;ControlFrame live;
+  if(!fps::owns_submission(slot,command,p.actor)||!fresh_frame(p.actor,live)||live.frame!=p.frame.frame
+   ||live.generation!=p.frame.generation||live.presentation_epoch!=p.frame.presentation_epoch||live.player.command!=p.frame.player.command)continue;
+  const auto d=fps::product(slot.weapon_view,inverse(slot.world_view));const auto inv=inverse(d);
+  if(!re5::fps_fx::rigid(d,inv))return false;
+  out={p.actor,p.weapon,command,p.scene.stage,p.frame.frame,p.frame.generation,p.frame.presentation_epoch,p.view,p.serial,p.scene.room,p.scene.index,d,inv};return true;
+ }
+ return false;
+}
+DisplayProjection viewmodel_projection(const ControlFrame& f,std::uintptr_t camera,unsigned view,re5::Matrix& optical,re5::Matrix& projection){
+ if(view>1||!fps::world_displayed[view].load(std::memory_order_acquire))return DisplayProjection::Native;
+ fps::Display d;fps::Scene scene;unsigned serial=0;
+ if(f.player.local_player>1||!fps::displayed[f.player.local_player].read(d)||d.actor!=f.player.actor||d.camera!=camera||d.command!=f.player.command||d.view!=view
+  ||d.frame!=f.frame||d.generation!=f.generation||!fps::scene(scene)||!(scene==d.scene)||!memory.get(d.renderer,0x67934,serial)||serial!=d.serial||!fps::slots[view].source_current(d.receipt,d.sources))return DisplayProjection::Unavailable;
+ optical=d.optical;projection=d.projection;return DisplayProjection::Presented;
+}
+
+namespace fps {
+HOOK_DEFINE_INLINE(Re5FpsBegin){static void Callback(exl::hook::InlineFloatCtx* ctx){
+ const auto raw_view=re4::saved_x(ctx,23);if(raw_view>=2)return;
+ const auto id=thread_id();if(!id)return;
+ auto& slot=slots[raw_view];std::uint64_t empty=0;
+ if(!slot.thread.compare_exchange_strong(empty,id,std::memory_order_acq_rel)){
+  if(empty==id){++slot.nested;slot.readers.fetch_and(~Slot::published,std::memory_order_acq_rel);}
+  return;
+ }
+ const auto manager=re4::saved_x(ctx,22),command=re4::saved_x(ctx,21);
+ Pass p;CameraSample sample;
+ Address native_manager=0;std::uint64_t tag=0;
+ if(re4::saved_x(ctx,24)!=manager+raw_view*0x200||re4::saved_x(ctx,25)!=manager+raw_view*0x200+0x40
+  ||!memory.get(main_base,0x26a8550,native_manager)||native_manager!=manager
+  ||!memory.get(command,0x210,tag)||(tag>>48)!=1||((tag>>32)&255)!=raw_view){slot.thread.store(0,std::memory_order_release);return;}
+ world_displayed[raw_view].store(false,std::memory_order_release);
+ if(slot.readers.load(std::memory_order_acquire)){slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return;}
+ if(!identify(command,manager,unsigned(raw_view),p)||!awaiting(p,sample)||!route(slot,re4::saved_x(ctx,0))){
+  slot.transition.reset();slot.retired=true;slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return;
+ }
+ // Retain the last successful pair through a same-frame handoff. Native GPU
+ // packets from the earlier dispatch are immutable and have already captured
+ // their resources. Later dispatches in this frame keep native ownership.
+ const bool repeated=slot.drawn&&slot.pass.renderer==p.renderer&&slot.pass.serial==p.serial&&slot.pass.manager==p.manager&&slot.pass.scene==p.scene;
+ const auto receipt=repeated?slot.last_receipt:slot.last_receipt+1;
+ const bool compatible=!repeated||(!slot.retired&&slot.live_receipt.load(std::memory_order_acquire)==receipt&&same(slot.pass,p)&&slot.sources==sample.sources);
+ if(!receipt||!compatible||!render(slot,p,sample,repeated,receipt)){
+  slot.transition.reset();slot.retired=true;slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return;
+ }
+ slot.drawn=true;slot.retired=false;slot.active=true;slot.pass=p;slot.nested=0;
+ if(!repeated){slot.last_receipt=receipt;slot.live_receipt.store(receipt,std::memory_order_release);}
+ world_displayed[raw_view].store(true,std::memory_order_release);
+ slot.readers.fetch_or(Slot::published,std::memory_order_release);
+}};
+HOOK_DEFINE_TRAMPOLINE(Re5FpsWorld){static void Callback(void* model,void* command){
+ const auto cmd=reinterpret_cast<Address>(command),unit=reinterpret_cast<Address>(model);
+ for(auto& slot:slots){
+  if(!(slot.readers.load(std::memory_order_acquire)&Slot::published))continue;
+  const unsigned prior=slot.readers.fetch_add(1,std::memory_order_acq_rel);
+  const bool omit=(prior&Slot::published)&&owns_submission(slot,cmd,unit);
+  slot.readers.fetch_sub(1,std::memory_order_release);
+  if(omit)return;
+ }
+ Orig(model,command);
+}};
+HOOK_DEFINE_INLINE(Re5FpsEnd){static void Callback(exl::hook::InlineFloatCtx* ctx){
+ const auto view=re4::saved_x(ctx,23);if(view>=2)return;
+ auto& slot=slots[view];const auto owner=slot.thread.load(std::memory_order_acquire);
+ if(!owner||owner!=thread_id()||!slot.active)return;
+ if(slot.nested){if(!--slot.nested)slot.readers.fetch_or(Slot::published,std::memory_order_release);return;}
+ slot.readers.fetch_and(~Slot::published,std::memory_order_acq_rel);
+ slot.active=false;slot.thread.store(0,std::memory_order_release);
+}};
+void install(){
+ api.prepare=reinterpret_cast<Prepare>(main_base+re5::profile::offset<0xdc1990>());
+ api.state=reinterpret_cast<decltype(api.state)>(main_base+re5::profile::offset<0xd13000>());
+ api.draw=reinterpret_cast<Draw>(main_base+re5::profile::offset<0xdc11b0>());
+ api.view=reinterpret_cast<decltype(api.view)>(main_base+re5::profile::offset<0xd05e00>());
+ api.equipped=gait_weapon;
+ api.euler=reinterpret_cast<decltype(api.euler)>(main_base+re5::profile::offset<0xd28960>());
+ api.push=reinterpret_cast<decltype(api.push)>(main_base+re5::profile::offset<0xcfb410>());
+ api.pop=reinterpret_cast<decltype(api.pop)>(main_base+re5::profile::offset<0xcfc0c0>());
+ Re5FpsBegin::InstallAtOffset(re5::profile::offset<0x104476c>());
+ Re5FpsEnd::InstallAtOffset(re5::profile::offset<0x1044774>());
+ Re5FpsWorld::InstallAtOffset(re5::profile::offset<0xd16460>());
+}
+}

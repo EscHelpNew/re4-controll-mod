@@ -1,6 +1,6 @@
 # Installation and updates
 
-RE Controls 0.28.27 selects **RE4 / RE5** with **L/R**. RE4 supports the original
+RE Controls selects **RE4 / RE5** with **L/R**. RE4 supports the original
 Switch port, Title ID `010099A00BC1E000`, main Build ID
 `82C2A04A21D3E0B850F273D4149C900300000000000000000000000000000000`.
 RE5 supports Title ID `010018100CD46000`, the exact v196608 and installed
@@ -13,6 +13,10 @@ module/overlay remains in the SD ZIP for supported v131072, preserving native
 controls. Use the manual files in [RE6 Graphics](re6-graphics.md), also supplied
 as `README-re6-graphics.md` in the ZIP. No RE6 installation action is exposed in
 the current two-game selector.
+
+For the local **0.28.33 first-person candidate**, install the matching full mod
+for each game being tested, then reopen its overlay from the loader list. Both
+app and overlay must show 0.28.33. Console first-person validation is pending.
 
 ## Install the standalone NRO
 

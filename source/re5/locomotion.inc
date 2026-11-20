@@ -9,19 +9,26 @@ bool finite_position(const std::array<float,3>& p){for(float v:p)if(!std::isfini
 bool allowed(const ControlFrame& frame){
  std::uintptr_t camera=0;unsigned action=UINT32_MAX;re5::ResolvedPlayer player;
  const auto now=svcGetSystemTick();
- if(frame.player.local_player>1||!frame.valid||!frame.frame||!frame.generation||!frame.heading_valid||frame.settings.first_person||frame.action>8
+ if(frame.player.local_player>1||!frame.valid||!frame.frame||!frame.generation||!frame.heading_valid||frame.action>8
   ||now<frame.tick||now-frame.tick>1920000||!actor_anchor_allowed(frame,camera)
   ||!memory.get(frame.player.actor,0x1B40,action)||action>8
   ||!actor_player(frame.player.actor,player)||player.command!=frame.player.command||player.local_player!=frame.player.local_player
   ||player.sticks.controller!=frame.player.sticks.controller||player.sticks.style!=frame.player.sticks.style
   ||player.motion.controller!=frame.player.motion.controller||player.motion.style!=frame.player.motion.style)return false;
- re5::Settings settings;if(!controls_snapshot.read(settings))return false;
+ re5::Settings settings;if(!runtime_settings(settings))return false;
  const auto& current=settings.players[frame.player.local_player];
- if(!current.analog_enabled||!current.unified_controls||!current.free_camera||current.first_person
-  ||current.third_person_distance!=frame.settings.third_person_distance)return false;
+ if(!current.analog_enabled||!current.unified_controls||!current.free_camera||current.first_person!=frame.settings.first_person
+  ||(!current.first_person&&current.third_person_distance!=frame.settings.third_person_distance))return false;
  std::uintptr_t component=0;std::uint8_t partner=1,skipped=1;float transition=1;
  if(!memory.get(camera,0xDA0,component)||!memory.get(component,0x197,partner)||partner
   ||!memory.get(camera,0x2EC1,skipped)||skipped||!memory.get(camera,0x344,transition)||!std::isfinite(transition)||transition>0)return false;
+ if(current.first_person){
+  if(!first_person_verified)return false;
+  // FPS consumes the live eye camera of this local route. A component
+  // borrowed from a partner must not turn that player's side input into run.
+  std::uintptr_t owner=0;
+  if(!memory.get(component,0x130,owner)||owner!=frame.player.actor)return false;
+ }
  for(float axis:{frame.axes.lx,frame.axes.ly,frame.axes.rx,frame.axes.ry})if(!std::isfinite(axis)||std::fabs(axis)>1.00001f)return false;
  return true;
 }

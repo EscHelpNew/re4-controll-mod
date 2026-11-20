@@ -61,7 +61,7 @@ bool framing_input_allowed(const ControlFrame& frame){
 }
 bool framing_settings_current(const ControlFrame& frame){
  if(frame.player.local_player>=2)return false;
- re5::Settings settings;if(!controls_snapshot.read(settings))return false;
+ re5::Settings settings;if(!runtime_settings(settings))return false;
  const auto& current=settings.players[frame.player.local_player];
  return current.analog_enabled&&current.unified_controls&&current.free_camera&&!current.first_person
   &&current.third_person_distance==frame.settings.third_person_distance

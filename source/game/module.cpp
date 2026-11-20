@@ -19,6 +19,10 @@
 #include "re4/modern_move.hpp"
 #include "re4/unified.hpp"
 #include "re4/scope.hpp"
+#include "re4/viewmodel.hpp"
+#include "re4/first_person_profile.hpp"
+#include "re4/viewmodel_mesh.hpp"
+#include "re4/viewmodel_skin.hpp"
 #include "re4/reticle_draw.hpp"
 #include "re4/enemy_health.hpp"
 #include "re4/enemy_health_reference.hpp"
@@ -207,7 +211,14 @@ std::atomic<std::uintptr_t> view_camera_actor{0};
 std::atomic<bool> view_camera_aim{false};
 std::atomic<bool> view_camera_native_pitch{false};
 std::atomic<float> view_camera_pitch{0};
-void* main_view_actor=nullptr; // Scoped only across the synchronous native submission graph.
+bool fps_camera_view(void*,const re4::ViewQfpsOutput&,const re4::ViewMatrix3x4&,re4::ViewQfpsOutput&);
+void fps_new_camera();
+void fps_capture_worlds(void*);
+void fps_submit(void*);
+void fps_begin_draw(void*);
+void fps_end_draw();
+bool fps_hide_world(void*,void*,const float*,unsigned);
+bool fps_profile_ready=false;
 struct AimPoint {
     std::atomic<std::uint64_t> sequence{0},frame{0};
     std::atomic<std::uintptr_t> actor{0},weapon{0};
@@ -849,9 +860,6 @@ template<class F> void shadow_frame(F original){
 }
 HOOK_DEFINE_TRAMPOLINE(ModelSubmit) {
     static void Callback(void* model){
-        if(model&&model==main_view_actor&&(view_settings_snapshot.load(std::memory_order_acquire)&1)
-            && first_person_frame.load(std::memory_order_acquire)==view_frame.load(std::memory_order_acquire)
-            && view_completed(model))return;
         Orig(model);
     }
 };
@@ -859,12 +867,8 @@ HOOK_DEFINE_TRAMPOLINE(SceneSubmit) {
     static void Callback(){
         scene_submits.fetch_add(1,std::memory_order_relaxed);
         auto* actor=*reinterpret_cast<void**>(main_base+re4::profile::player_slot);
-        auto* previous=main_view_actor;
-        main_view_actor=(view_settings_snapshot.load(std::memory_order_acquire)&1)
-            && first_person_frame.load(std::memory_order_acquire)==view_frame.load(std::memory_order_acquire)
-            && view_completed(actor)?actor:nullptr;
         shadow_frame([]{Orig();});
-        main_view_actor=previous;
+        fps_submit(actor);
         pending_aim_point.frame.store(0,std::memory_order_release);
         re4::ViewVec3 point;
         const auto frame=view_frame.load(std::memory_order_acquire);
@@ -895,7 +899,9 @@ HOOK_DEFINE_TRAMPOLINE(SceneDraw) {
         pending_aim_point.frame.store(0,std::memory_order_release);
         enemy_health_draw_scene(actor,frame,state);
         grenade_spot_draw_scene(actor,frame,state);
+        fps_begin_draw(actor);
         shadow_frame([]{Orig();});
+        fps_end_draw();
         // Native gauge sprites have now rendered. Its added name/ammunition
         // must precede the main loop's fullscreen fades, just like the gauge.
         draw_case_ammo_hud();
@@ -1070,14 +1076,15 @@ HOOK_DEFINE_TRAMPOLINE(CameraApply) {
         if(!re4::view_finite(native.eye0)||!re4::view_finite(native.eye1)||!re4::view_finite(native.target)
             ||!std::isfinite(native.roll)||!std::isfinite(native.fov)){if(zoom_camera)grenade_spot_zoom_reset();return;}
         float render_pitch=unified_pitch;bool native_pitch=false;
+        bool owned_eye=false;
         if(fps){
-            re4::ViewMatrix3x4 body;std::memcpy(&body,actor+0x18,sizeof(body));
-            re4::ViewVec3 eye;re4::ViewQfpsOutput result;
-            if(!re4::view_inverse_point(body,{},eye)||!re4::view_transform_point(body,{0,1700,0},eye)
-                ||!re4::first_person_view(native,context->basis,eye,result))return;
-            std::memcpy(output,&result,sizeof(result));
-            fps_override_count.fetch_add(1,std::memory_order_relaxed);
-            first_person_frame.store(view_frame.load(std::memory_order_relaxed),std::memory_order_release);
+            re4::ViewQfpsOutput result;
+            owned_eye=fps_camera_view(context->actor,native,context->basis,result);
+            if(owned_eye){
+                std::memcpy(output,&result,sizeof(result));
+                fps_override_count.fetch_add(1,std::memory_order_relaxed);
+                first_person_frame.store(view_frame.load(std::memory_order_relaxed),std::memory_order_release);
+            }else first_person_frame.store(0,std::memory_order_release);
         }else if(stable_profile&&settings.re6_response
             &&(character==0||character==2||(character==1&&actor[0x115]<=4))){
             re4::ViewMatrix3x4 body;std::memcpy(&body,actor+0x18,sizeof(body));
@@ -1106,7 +1113,7 @@ HOOK_DEFINE_TRAMPOLINE(CameraApply) {
         }
         float height_difference=0;
         re4::ViewQfpsOutput height_adjusted;
-        if(character_appearance_height(context->actor,height_difference)
+        if(!owned_eye&&character_appearance_height(context->actor,height_difference)
             &&re4::character_height_camera(*static_cast<re4::ViewQfpsOutput*>(output),
                 context->basis,height_difference,height_adjusted))
             std::memcpy(output,&height_adjusted,sizeof(height_adjusted));
@@ -1191,6 +1198,7 @@ HOOK_DEFINE_TRAMPOLINE(CameraInput) {
     static void Callback(void* camera) {
         publish_view_settings();
         clear_view_frame();
+        if(camera==reinterpret_cast<void*>(main_base+0x11319C0))fps_new_camera();
         if(camera_follow_context)camera_follow_context->follow_ready=false;
         auto* actor=*reinterpret_cast<std::uint8_t**>(main_base+re4::profile::player_slot);
         const bool normal=actor&&actor[0x114]==0&&actor[0x115]<=4;
@@ -1309,6 +1317,7 @@ HOOK_DEFINE_TRAMPOLINE(HudDraw) {
 #include "aim_raise.inc"
 #include "modern_move.inc"
 #include "character_appearance.inc"
+#include "first_person.inc"
 #include "character_pack_budget.inc"
 #include "dpad_weapons.inc"
 #include "weapon_popup.inc"
@@ -1438,6 +1447,7 @@ extern "C" void exl_main(void*, void*) {
         return;
     }
     if (main.m_Total.m_Size < 0x1273300) { control.status = 2; return; }
+    fps_profile_ready=re4::fps_profile::matches(memory,main.m_Total.m_Size);
     main_base = reinterpret_cast<std::uintptr_t>(memory);
     enemy_health_guard_bind(memory,main.m_Total.m_Size);
     aiming_predicate = reinterpret_cast<int (*)(void*)>(main_base + 0x317630);
@@ -1499,6 +1509,14 @@ extern "C" void exl_main(void*, void*) {
     ammo_counter_install();
     modern_move_install();
     character_appearance_install();
+    if(fps_profile_ready){
+        FirstPersonWorldDraw::InstallAtOffset(0x4ED130);
+        FirstPersonSpriteView::InstallAtOffset(0x1F435C);
+        FirstPersonSpriteView::InstallAtOffset(0x1F441C);
+        FirstPersonSpriteView::InstallAtOffset(0x1F4CE8);
+        FirstPersonSpriteView::InstallAtOffset(0x1F527C);
+        FirstPersonSpriteView::InstallAtOffset(0x1F59D8);
+    }
     character_pack_budget_install();
     RootDisplacement::InstallAtOffset(0x2B8370);
     CameraCalculate::InstallAtOffset(0xFDB0);

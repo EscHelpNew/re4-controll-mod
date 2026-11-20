@@ -139,6 +139,7 @@ void dpad_weapons_update(void*){}
 void weapon_popup_validate_scene(void*){}
 void character_appearance_update(void*){} // Appearance owns a separate actual-module fixture.
 void character_menu_rotate(void*){} // Menu rotation is covered by case_rotation_module_tests.
+void fps_capture_worlds(void*){} // First-person capture has an actual-module fixture.
 bool unified_walk_root(void*,float& yaw){yaw=-1.57079632679f;return test_unified_walk;}
 #include "../source/game/modern_move.inc"
 

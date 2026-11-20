@@ -40,10 +40,10 @@ bool re5_actor_authenticate(Re5ActorProbe& probe,u64 module,u64 main,Re5Build bu
     re5::ImageIdentity first{},second{};const auto profile=re5::profile::view(build);
     if(!probe.get(module,sizeof(re5::SharedControl),first)||!probe.get(module,sizeof(re5::SharedControl),second)
         ||std::memcmp(&first,&second,sizeof(first)))return false;
-    return !std::memcmp(first.marker,re5::kImageIdentityMarker,16)&&first.abi==1&&first.status==1
+    return !std::memcmp(first.marker,re5::kImageIdentityMarker,16)&&first.status==1
         &&!std::memcmp(first.build_id,profile.id->data(),32)
         &&!std::memcmp(first.sdk_build_id,re5::profile::sdk_build_id.data(),32)
-        &&first.main_base==main&&first.main_size==re5::profile::main_size&&first.guard_count==profile.count&&!first.reserved;
+        &&first.main_base==main&&first.main_size==re5::profile::main_size&&re5::profile::verified_identity(build,first.abi,first.guard_count,first.reserved);
 }
 template<class Append>
 void re5_actor_state(Re5ActorProbe& probe,u64 main,Re5Build build,u64 actor,Append& append){

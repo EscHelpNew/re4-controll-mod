@@ -226,6 +226,7 @@ HOOK_DEFINE_TRAMPOLINE(ModernRoot) {
         unified_root_actor=unified_walk_root(actor,rotation)?actor:nullptr;unified_root_yaw=rotation;
         const auto result=Orig(actor,flag);
         unified_root_actor=previous_root;unified_root_yaw=previous_yaw;
+        fps_capture_worlds(actor);
         return result;
     }
 };

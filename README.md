@@ -13,6 +13,10 @@ the default language. Release filenames remain `re4-controls.*`.
 The current release is **[0.28.32](docs/releases/v0.28.32.md)** (2026-11-19),
 including changes since public 0.28.27.
 
+Development candidate **0.28.33** adds native first-person arms and weapons in
+RE4/RE5: lower-right hold and reload, with a smooth centered aiming presentation.
+First-person console acceptance is pending; see the [candidate guide](docs/re5-controls.md#first-person-candidate).
+
 ## Added
 
 - **RE5 support:** a gray page, controls/gyro for two local players, controller

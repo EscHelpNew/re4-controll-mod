@@ -1,0 +1,442 @@
+#pragma once
+#include <thread>
+#include <functional>
+namespace re5_viewmodel_test {
+using A=std::uintptr_t;
+using namespace re5_follow_test;
+using M=re5::Matrix;
+struct Storage {
+ std::vector<std::vector<std::uint8_t>> blocks;
+ const std::size_t saved_maps=game_test::memory_maps.size();
+ A make(std::size_t n){
+  blocks.emplace_back(n);auto address=reinterpret_cast<A>(blocks.back().data());
+  game_test::memory_maps.push_back({address,n,3});return address;
+ }
+ ~Storage(){game_test::memory_maps.resize(saved_maps);}
+};
+inline M identity(){M m{};for(unsigned i=0;i<4;++i)m.m[i][i]=1;return m;}
+inline A item=0,ring=0,arena=0,command=0,body=0,weapon=0,body_model=0,gun_model=0;
+inline A source_vertices=0,source_indices=0,ring_object=0;
+inline unsigned used=0,index_used=0,sets=0,draws=0,prepares=0,scopes=0;inline bool deny_indices=false;
+inline M current_view{},saved_view{},saved_projection{};inline std::vector<std::uint8_t> saved_state;inline bool fail_camera=false;inline re5::Viewport current_rect{};inline float current_distance=0;
+inline std::vector<re5::ScreenPoint> points;
+struct QueuedMesh {A indices,matrices;std::array<std::uint16_t,3> triangle;M camera;};
+inline std::vector<QueuedMesh> queued;inline A original_payload=0;inline unsigned following_draws=0;
+inline A allocate(A renderer,unsigned n){
+ const unsigned used=get<unsigned>(renderer,0x6f610);put(renderer,0x6f610,used+n);
+ return used+n<get<unsigned>(renderer,0x6f614)?arena+used:0;
+}
+inline A alloc_indices(A renderer,unsigned n){
+ const unsigned used=get<unsigned>(renderer,0x106f684);put(renderer,0x106f684,used+n);
+ return used+n<get<unsigned>(renderer,0x106f67c)?ring+used*2:0;
+}
+inline void setview(A cmd,const M* v,const M* p,const re5::Viewport* rect,float d){
+ assert(cmd==command&&d==current_distance&&!std::memcmp(p,&saved_projection,sizeof(M))&&!std::memcmp(rect,&current_rect,sizeof(current_rect)));
+ ++sets;current_view=*v;
+ const auto cursor=get<A>(cmd,0x28),end=get<A>(cmd,0x30);
+ assert(cursor%256==0&&end-cursor>=768);put(cmd,0x28,cursor+768);
+ put(cmd,0x1a20,cursor);put(cmd,0x19f0,fail_camera?A(0):cursor+256);
+ put(cursor+256,0x70,*v);put(cursor+256,0xb0,*p);put(cursor+256,0x5c,d);
+}
+inline void draw(A model,A cmd,A rmodel,A materials,const float* bounds,unsigned mask,unsigned state){
+ assert(scopes==2&&cmd==command&&materials==get<A>(model,0x128)&&mask==63&&state==0x243&&bounds[3]==0);
+ if(model==body){
+  assert(rmodel!=body_model&&get<A>(rmodel,0xd0)==ring_object&&get<A>(rmodel,0xd8)==source_vertices);
+  const auto count=get<unsigned>(rmodel,0x98);assert(count==4||count==6);
+  const auto prim=get<A>(rmodel,0x90),indices=ring+2*get<unsigned>(prim,24),matrices=get<A>(cmd,0x19f0);
+  queued.push_back({indices,matrices,get<std::array<std::uint16_t,3>>(indices,0),get<M>(matrices,0x70)});
+  for(unsigned i=0;i<count;++i){const auto at=prim+i*56;assert((get<std::uint8_t>(at,11)&63)==3);
+   const auto off=get<unsigned>(at,24);assert(get<unsigned>(at,28)==3);
+   assert(get<std::uint16_t>(ring,off*2)==0&&get<std::uint16_t>(ring,off*2+2)==1&&get<std::uint16_t>(ring,off*2+4)==2);
+  }
+ }else{assert(model==weapon&&rmodel==gun_model);const auto bones=get<A>(weapon,0x8c8);
+  const auto matrix=get<M>(bones,0xc0+0x20);float locator[]{matrix.m[3][0],matrix.m[3][1],matrix.m[3][2]};
+  re5::ScreenPoint point{};assert(re5::project(current_view,saved_projection,locator,current_rect,point));points.push_back(point);
+ }
+ put(cmd,0x5000,A(0xfd11));++draws;
+}
+template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish publish){
+ const auto original_api=fps::api;const auto previous_gait=gait_runtime.backend;Storage storage;const auto actor_backup=get<std::array<std::uint8_t,0x4200>>(actor,0);
+ auto remember=[&](unsigned offset){return get<A>(main_base,offset);};
+ const auto render_manager=remember(0x26a96a0),old_stage=remember(0x1cf7a40),old_shader=remember(0x26a9af8);
+ const auto old_core=remember(0x26aa270),old_jobs=remember(0x26a8ba8);
+ const auto core=storage.make(0x1850+3*0x67610),jobs=storage.make(0x58500);
+ put(main_base,0x26aa270,core);put(main_base,0x26a8ba8,jobs);put(jobs,0xa4,3u);put(core,0,main_base+0x1cd4560);
+ const auto manager=remember(0x26a8550),old_skin=remember(0x26a9998);
+ const auto skin=storage.make(0x300),mapped=storage.make(0x4000*2),previous_map=storage.make(0x4000*2);
+ put(main_base,0x26a9998,skin);put(skin,0x2c8,mapped);put(skin,0x2d0,previous_map);put(skin,0x2d8,0x4000u);
+ for(unsigned j=0;j<2;++j){put(skin,0x1c8+j*4,0xffffu);put(skin,0xa0+j*8,storage.make(0x20));}
+ A renderer=storage.make(0x106f700),stage=storage.make(0x2b000),shaders=storage.make(0x400);
+ put(main_base,0x26a96a0,renderer);put(main_base,0x1cf7a40,stage);put(main_base,0x26a9af8,shaders);
+ put(stage,0x2c,0);put(stage,0x2af00,77u);
+ const A raw=storage.make(8*16),hashes=storage.make(16*16),mfx=storage.make(0x200);
+ put(shaders,0x38,raw);put(shaders,0x40,hashes);put(shaders,0x58,15u);put(hashes,16*3,0x14d40u);
+ put(raw,8*3,mfx);put(shaders,0x60+3*16,storage.make(64));put(mfx,0x10,9u);put(mfx,0x28,std::uint16_t(12));put(mfx,0x2a,std::uint16_t(28));
+ const unsigned layout[]{0x1940,0x1800940,0x2001a40,0x2c00a40,0x3002240,0x4002200,0x5001080,0x6041080,0x5001080,0x5001080,0x5001080,0x5001080};
+ const char* semantics[]{"Position","Weight","Normal","Occlusion","Tangent","Joint","TexCoord","Weight","UV_Primary","UV_Secondary","UV_Unique","UV_Extend"};
+ auto string=[&](const char* name){const auto ptr=storage.make(32);std::memcpy(reinterpret_cast<void*>(ptr),name,std::strlen(name)+1);return ptr;};
+ put(mfx,0,string("IASkinTB4wt"));
+ const auto compiled=get<A>(shaders,0x60+3*16);put(compiled,0x28,mfx+0x38);put(compiled,0x30,12u);put(compiled,0x34,28u);
+ for(unsigned i=0;i<12;++i){put(mfx,0x38+i*16,string(semantics[i]));put(mfx,0x40+i*16,layout[i]);}
+ auto buffer=[&](A table,unsigned bytes){const auto obj=storage.make(0x78),data=storage.make(bytes);put(obj,0,main_base+table);put(obj,0x18,bytes);put(obj,0x20,data);put(obj,0x30,data+0x200);return obj;};
+ item=storage.make(64);weapon=storage.make(0x2900);body=actor;put(item,8,0x100u);put(item,0x30,weapon);
+ put(weapon,0x48,actor);put(weapon,0x1a10,actor);put(weapon,0x50,8u);auto animated_grip=identity();animated_grip.m[3][0]=7;put(weapon,0x90,animated_grip);
+ put(actor,0x3638,8u);put(actor,0x363c,9u);
+ put(main_base,0x1cf9de0+0x90,Vec{1,1,1});put(main_base,0x1cf9de0+0xa0,Vec{1,1,1});
+ auto model=[&](A unit,bool local){
+  const unsigned n=local?(player?147:130):2,meshes=local?(player?179:162):1;
+  const auto table=storage.make(0x130),rmodel=storage.make(0x2b0),records=storage.make(n*24),inverse=storage.make(n*64),bones=storage.make(n*0xc0);
+  const auto primitives=storage.make(meshes*56),env=storage.make(2*144),materials=storage.make(16),material=storage.make(0x160);
+  const auto vertex=buffer(0x1cc4940,4*28),indices=buffer(0x1cc4420,8);
+  const auto ib=get<A>(indices,0x20),vb=get<A>(vertex,0x20);
+  put(ib,0,std::array<std::uint16_t,4>{0,1,2,3});
+  for(unsigned i=0;i<4;++i){put(vb,i*28+6,std::int16_t(32767));put(vb,i*28+16,std::uint8_t(i==3?0:i==1?2:1));}
+  put(env,0,1u);put(env,144,2u);
+  for(unsigned i=0;i<meshes;++i){const auto a=primitives+i*56;put(a,0,std::uint16_t(0xffff));put(a,2,std::uint16_t(4));put(a,4,1u<<24);put(a,8,std::uint16_t(1));put(a,10,std::uint8_t(28));put(a,11,std::uint8_t(4));put(a,20,0x14d40003u);put(a,28,4u);put(a,37,std::uint8_t(2));put(a,48,env);}
+  if(local&&player){const auto zero=storage.make(144);put(primitives+43*56,37,std::uint8_t(1));put(primitives+43*56,48,env);put(primitives+43*56,28,2u);(void)zero;}
+  put(unit,0,table);put(table,0x100,main_base+re5::profile::offset<0xdc1990>());put(table,0x108,main_base+re5::profile::offset<0xdc11b0>());
+  put(table,0x118,main_base+re5::profile::offset<0xc1ff0>());put(table,0x120,main_base+re5::profile::offset<0xc2000>());
+  const auto binds=storage.make(n*64);for(unsigned i=0;i<n;++i)put(binds,i*64,identity());put(rmodel,0x80,binds);
+  put(unit,0x118,rmodel);put(unit,0x128,materials);put(unit,0x130,1u);put(unit,0x8c0,n);put(unit,0x8c8,bones);put(unit,0x8d0,rmodel+0x160);put(unit,0x155c,((n+11)/12<<24)|(local?0u:1u));
+  put(rmodel,0x70,records);put(rmodel,0x78,n);put(rmodel,0x88,inverse);put(rmodel,0x90,primitives);put(rmodel,0x98,meshes);put(rmodel,0xa0,env);put(rmodel,0xac,1u);
+  put(rmodel,0xd0,indices);put(rmodel,0xd8,vertex);put(materials,0,material);
+  const auto effect=storage.make(32),techniques=storage.make(16),tech=storage.make(16);
+  put(material,0x98,effect);put(effect,0x18,techniques);put(techniques,8,tech);put(material,0xa0,storage.make(32));
+  std::memset(reinterpret_cast<void*>(rmodel+0x160),255,256);
+  for(unsigned i=0;i<n;++i){put(inverse,i*64,identity());put(bones,i*0xc0+0x20,identity());put(records,i*24,std::uint8_t(i==1?5:i==2?10:0));put(records,i*24+1,std::uint8_t(i==0?255:0));}
+  if(local){
+   source_vertices=vertex;source_indices=indices;for(auto logical:{4u,56u,57u})put(rmodel,0x160+logical,std::uint8_t(3));
+   const std::uint8_t ids[]{0,5,10,4,8,1,2,6,7,11,12,13,9,14};const std::uint8_t parents[]{255,6,6,6,8,0,5,1,7,2,9,10,4,11};
+   for(unsigned j=0;j<std::size(ids);++j){put(records,j*24,ids[j]);put(records,j*24+1,parents[j]);put(rmodel,0x160+ids[j],std::uint8_t(j));put(bones,j*0xc0+0xa3,ids[j]);}
+   put(bones,3*0xc0+0x50,Vec{0,170,0});
+  }else{
+   put(rmodel,0x160+100,std::uint8_t(1));const auto actual=re5::profile::selected_build==re5::profile::Build::Legacy?0x7e8ee0u:0x7e9260u;
+   const A desc=main_base+0x1d780f0;const unsigned page_delta=unsigned(((desc&~A(4095))-((main_base+actual)&~A(4095)))>>12);
+   put(main_base,actual,std::array<unsigned,3>{0x90000000u|((page_delta&3)<<29)|((page_delta>>2)<<5),0x91000000u|(unsigned(desc&4095)<<10),0xd65f03c0u});
+   put(table,0x28,main_base+actual);put(main_base,0x1d780f0+0x34,0u);put(main_base,0x1d0f6b0+0x94,2u);
+  }
+  return rmodel;
+ };
+ body_model=model(actor,true);gun_model=model(weapon,false);
+ const auto motion=storage.make(0x80),bank=storage.make(8+64*8),ready=storage.make(0x60),channels=storage.make(2*0x30);
+ put(actor,0x15d0,motion);put(weapon,0x15b0,motion);put(weapon,0x15b8,motion);put(actor,0x2700,std::uint8_t(player));put(actor,0x2701,std::uint8_t(0));
+ put(motion,0x70,bank);put(bank,6,std::uint16_t(64));put(bank,8+26*8,ready);put(ready,0,channels);put(ready,8,2u);put(ready,12,2u);
+ put(channels,0,(8u<<24)|2u);put(channels,4,1.f);put(channels,0x18,re5::GaitValue{0,0,0,1});
+ put(channels,0x30,(0u<<24)|(1u<<8)|1u);put(channels,0x34,1.f);put(channels,0x48,re5::GaitValue{19,0,0,0});
+ gait_runtime.backend.init=[](void*,void* cursor,A track){std::memcpy(cursor,&track,8);return true;};
+ gait_runtime.backend.sample=[](void*,void* cursor,float frame,re5::GaitValue& v){A tr=0;std::memcpy(&tr,cursor,8);assert(frame==0);v=get<re5::GaitValue>(tr,0x18);return true;};
+ auto displaced=identity();displaced.m[3][0]=19;put(get<A>(weapon,0x8c8),0xc0+0x20,displaced);
+
+ const auto neck=storage.make(0x180);put(actor,0x2570,neck);put(neck,0x30,actor);put(neck,0x100,std::uint16_t(56));put(neck,0x130,std::uint16_t(57));
+ const auto action=storage.make(0x40);put(actor,0x1b60,action);put(action,0x30,actor);
+ for(unsigned offset:{0x1a71u,0x1b4cu,0x1ab0u,0x3ad8u})put(actor,offset,std::uint8_t(0));
+ put(actor,8,std::uint16_t(0x201));put(camera+0xdb0,0x130,actor);put(camera+0xdb0,0x197,std::uint8_t(0));put(camera,0x2ec1,std::uint8_t(0));put(camera,0x344,0.f);
+ put(camera,0x198,camera+0xdb0);put(camera,0xda0,camera+0xdb0);put(camera,0x130,actor);put(manager,0x48+player*0x200,camera);put(manager,0x60+player*0x200,std::uint8_t(1));
+ command=storage.make(0x61000);const auto defs=storage.make(0xc00),defa=storage.make(64),defb=storage.make(64),payload=storage.make(0x200);
+ put(command,8,0x800u);put(command,0x5000,A(0x5a33));put(command,0x10,defs);put(defs,0xb78,defa);put(defs,0xb60,defb);put(defa,0x28,24u);put(defb,0x28,108u);put(command,0x19f0,payload);put(defa,0x38,storage.make(96));put(defb,0x38,storage.make(432));
+ put(command,0x60df8,1u);const auto tag=(std::uint64_t(1)<<48)|(std::uint64_t(player)<<32);put(command,0x210,tag);
+ current_rect=player?re5::Viewport{0,360,1280,720}:re5::Viewport{0,0,1280,360};put(command,0x144,current_rect);
+ saved_projection={};saved_projection.m[0][0]=.5f;saved_projection.m[1][1]=2;saved_projection.m[2][2]=-1.001f;saved_projection.m[2][3]=-1;saved_projection.m[3][2]=-1;
+ current_distance=2000;put(payload,0xb0,saved_projection);put(payload,0x5c,current_distance);
+ arena=storage.make(0x200000);ring_object=buffer(0x1cc4420,0x40000);ring=get<A>(ring_object,0x20);put(renderer,0x106f670,ring);
+ for(unsigned i=0;i<3;++i){put(renderer,0x106f650+8*i,ring_object);put(renderer,0x6f5f8+8*i,arena);}
+ put(renderer,0x6f614,0x200000u);put(renderer,0x106f67c,0x20000u);
+ auto index_limit=[&](bool low){put(renderer,0x106f67c,low?get<unsigned>(renderer,0x106f684)+10u:0x20000u);};
+ fps::api={[](A,A){++prepares;},[](A,A){return 0x243u;},draw,setview,[](void*,A){return item;},
+  [](A c,unsigned full){if(full){assert(!scopes);saved_view=current_view;const auto* start=reinterpret_cast<const std::uint8_t*>(c+0x118);
+    saved_state.assign(start,start+0x218+get<unsigned>(c,8)*16);}++scopes;},
+  [](A c,unsigned full){assert(scopes);--scopes;if(full){assert(!scopes);std::memcpy(reinterpret_cast<void*>(c+0x118),saved_state.data(),saved_state.size());current_view=saved_view;}}};
+ fps::api.euler=[](void* dst,const float* angles){assert(angles[0]==0&&angles[1]==0&&angles[2]==0);const re5::GaitValue q{0,0,0,1};
+  std::memcpy(static_cast<std::uint8_t*>(dst)+0x70,&q,sizeof(q));};
+ re5::Settings settings;assert(controls_snapshot.read(settings));auto original_settings=settings;
+ settings.players[player].reticle=re4::ReticleStyle::Dot;settings.players[player].first_person=true;settings.players[player].free_camera=false;assert(controls_snapshot.publish(settings));
+ used=index_used=sets=draws=prepares=scopes=0;points.clear();queued.clear();following_draws=0;original_payload=payload;
+ std::vector<std::uint8_t> outer_state;M displayed{};
+ observe_world=[](void*,void* cmd){const auto c=reinterpret_cast<A>(cmd);
+  assert(get<A>(c,0x19f0)&&get<A>(c,0x5000)==0x5a33);++following_draws;};
+ exl::hook::InlineFloatCtx regs{};
+ auto scene=[&](bool begin){re4::set_saved_x(&regs,0,core);re4::set_saved_x(&regs,21,command);re4::set_saved_x(&regs,22,manager);re4::set_saved_x(&regs,23,player);re4::set_saved_x(&regs,24,manager+0x200*player);re4::set_saved_x(&regs,25,manager+0x200*player+0x40);
+  auto* state=reinterpret_cast<std::uint8_t*>(command+0x118);
+  if(begin)outer_state.assign(state,state+0x218+16*get<unsigned>(command,8));
+  camera_test::actor_phase((begin?0x104476c:0x1044774)-(re5::profile::selected_build==re5::profile::Build::Legacy?0x160:0),&regs);
+  if(begin)displayed=get<M>(get<A>(command,0x19f0),0x70);
+  else {std::memcpy(state,outer_state.data(),outer_state.size());current_view=get<M>(get<A>(command,0x19f0),0x70);}
+ };
+ Vec hit{100,170,-750},ray_origin{0,150,-20},look_direction{0,0,-1};float actor_heading=0;
+ auto sample=[&](unsigned native_action,float rx=0,float ry=0,float move=0,bool reset=false){
+  re4::set_saved_x(&regs,19,camera);Re5CameraPoseRestore::Callback(&regs);
+  publish({0,0,0},actor_heading,native_action,reset,rx,ry,move);put(actor,0x3728,laser);put(laser,0,main_base+re5::profile::offset<0x1b735e0>());put(laser,0x374,unsigned(player_runtime[player].frame.player.actor_slot));put(laser,0x274,std::uint8_t(1));put(laser,0x378,std::uint8_t(0));put(laser,0x280,ray_origin);put(laser,0x290,hit);
+  re4::set_saved_x(&regs,19,actor);re4::set_saved_x(&regs,21,laser);Re5RayCapture::Callback(&regs);
+  const Vec native_eye{0,170,50};Vec target{};for(unsigned i=0;i<3;++i)target[i]=native_eye[i]+550*look_direction[i];
+  put(camera,0x60,native_eye);put(camera,0x70,Vec{0,1,0});put(camera,0x80,target);
+  re4::set_saved_x(&regs,19,camera);camera_test::actor_phase(offset(0x2406cc),&regs);
+  auto eye=get<Vec>(camera,0x60),f=unit(sub(get<Vec>(camera,0x80),eye)),r=unit(cross(f,{0,1,0})),u=cross(r,f);
+  current_view=identity();for(unsigned i=0;i<3;++i){current_view.m[i][0]=r[i];current_view.m[i][1]=u[i];current_view.m[i][2]=-f[i];}
+  for(unsigned k=0;k<3;++k){current_view.m[3][k]=0;for(unsigned i=0;i<3;++i)current_view.m[3][k]-=eye[i]*current_view.m[i][k];}
+  put(payload,0x70,current_view);put(renderer,0x67934,get<unsigned>(renderer,0x67934)+1);
+ };
+ auto native_handoff=[&](unsigned action){
+  sample(action);assert((get<Vec>(camera,0x60)==Vec{0,170,50})&&(get<Vec>(camera,0x80)==Vec{0,170,-500}));
+  const auto count=draws;scene(true);assert(get<A>(command,0x19f0)==payload&&draws==count);scene(false);};
+ put(camera,0x344,1.f);native_handoff(1);put(camera,0x344,0.f);
+ for(const auto& pair:{std::pair<A,unsigned>{camera,0x2ec1},{camera+0xdb0,0x197},{actor,0x1a71},{actor,0x1b4c},{actor,0x1ab0}}){
+  put(pair.first,pair.second,std::uint8_t(1));native_handoff(1);put(pair.first,pair.second,std::uint8_t(0));}
+ first_person_verified=false;native_handoff(1);first_person_verified=true;
+ put(get<A>(get<A>(weapon,0x128),0),0x98,A(0));native_handoff(1);
+ put(get<A>(get<A>(weapon,0x128),0),0x98,get<A>(get<A>(get<A>(actor,0x128),0),0x98));
+ index_limit(true);native_handoff(1);index_limit(false);
+ sample(1);assert((get<Vec>(camera,0x60)==Vec{0,170,50}));
+ fps::Pass pass;assert(fps::identify(command,manager,player,pass));
+ fps::CameraSample accepted;assert(fps::awaiting(pass,accepted));fps::Camera optics;assert(fps::camera(command,optics));assert(fps::camera_synced(accepted,optics));
+ fps_mesh::Resource local{},held{};assert(fps_mesh::resource(actor,local));assert(fps_mesh::resource(weapon,held));
+ fps_mesh::Subset checked{};assert(fps_mesh::build(local,shaders,checked));fps::Bore reference;A desc=0;assert(fps::descriptor(held.table,desc));
+ unsigned joint=255;M joint_bind{};assert(fps::bind(held,100,joint_bind,joint));assert(fps::bind(local,8,joint_bind,joint));
+ assert(fps::affine(get<M>(pass.weapon,0x90)));assert(fps::affine(get<M>(pass.actor,0xd0)));assert(fps::bore(pass,local,held,reference));
+ const auto before_view=current_view;scene(true);scene(false);assert(draws==2&&sets==2&&get<A>(command,0x5000)==0x5a33&&prepares==2&&points.size()==1&&!std::memcmp(&current_view,&before_view,sizeof(M)));
+ assert(std::fabs(points.back().x-1024)<.02f&&std::fabs(points.back().y-(current_rect.top+306))<.02f);
+ const auto native_reads=sets;scene(true);assert(draws==2&&sets==native_reads&&get<A>(command,0x19f0)!=payload);scene(false);
+ sample(0x1c);for(unsigned i=0;i<13;++i){sample(0x1c);scene(true);scene(false);}
+ assert(std::fabs(points.back().x-640)<.02f&&std::fabs(points.back().y-(current_rect.top+180))<.02f);
+ re5::ScreenPoint projected;float endpoint[]{hit[0],hit[1],hit[2]};assert(re5::project(displayed,saved_projection,endpoint,current_rect,projected));assert(std::fabs(projected.x-(640.f+640.f*.5f*100.f/750.f))<.02f);
+ const auto cockpit=storage.make(0x300),polygon=storage.make(0x130);const auto saved_gui=native_gui[player];
+ const auto saved_hud_slot=remember(0x1cd9fc0);put(main_base,0x1cd9fc0,main_base+0x26a8ba8);
+ put(cockpit,0,main_base+re5::profile::offset<0x1b32820>());put(cockpit,0xeb,std::uint8_t(1));put(cockpit,0x1d0,actor);put(actor,0x3660,cockpit);
+ put(polygon,0,main_base+re5::profile::offset<0x1cc0da8>());put(polygon,0xf8,0x10u);native_gui[player].initialized=true;native_gui[player].polygons[0]=polygon;
+ const auto quads=gui_quads;auto hud=[&]{Re5CockpitDraw::Callback(reinterpret_cast<void*>(cockpit),reinterpret_cast<void*>(command));};
+ fps::displayed[player].lock.test_and_set();hud();assert(gui_quads==quads);fps::displayed[player].lock.clear();
+ hud();assert(gui_quads==quads+1);
+ const float dot_width=float(2+unsigned(settings.players[player].reticle_size));
+ assert(std::fabs(get<M>(polygon,0x10).m[3][0]-(projected.x-dot_width*.5f))<.02f);
+ // A second, genuinely native dispatch in this same input/render frame
+ // must withdraw the displayed optical matrices before the cockpit consumes them.
+ const auto prior_gui=gui_api.view;static unsigned native_gui_reads=0;const auto reads=native_gui_reads;
+ gui_api.view=[](A c){++native_gui_reads;return gui_matrix(c);};put(camera,0x344,1.f);scene(true);scene(false);
+ ++rays[player].sequence;hud();assert(native_gui_reads==reads+1);put(camera,0x344,0.f);
+ gui_api.view=prior_gui;
+ auto animated=displaced;animated.m[3][0]+=3.f;put(get<A>(weapon,0x8c8),0xc0+0x20,animated);sample(0x1e);scene(true);scene(false);
+ assert(std::fabs(points.back().x-640.f)>5.f);put(get<A>(weapon,0x8c8),0xc0+0x20,displaced);
+ sample(0x1f);scene(true);assert(std::fabs(points.back().x-1024)<.02f);
+ const auto original=original_models;fps::Re5FpsWorld::Callback(reinterpret_cast<void*>(actor),reinterpret_cast<void*>(command));assert(original==original_models);
+ put(command,0x210,(std::uint64_t(2)<<48)|(std::uint64_t(player)<<32));fps::Re5FpsWorld::Callback(reinterpret_cast<void*>(actor),reinterpret_cast<void*>(command));assert(original_models==original+1);put(command,0x210,tag);scene(false);
+ const auto good=draws;sample(1);index_limit(true);scene(true);fps::Re5FpsWorld::Callback(reinterpret_cast<void*>(actor),reinterpret_cast<void*>(command));scene(false);index_limit(false);assert(draws==good&&original_models==original+2&&following_draws==2);
+ assert(queued.size()>4&&queued.front().indices!=queued.back().indices&&queued.front().matrices!=queued.back().matrices);
+ for(const auto& entry:queued){const auto kept=get<M>(entry.matrices,0x70);
+  assert((get<std::array<std::uint16_t,3>>(entry.indices,0)==entry.triangle)&&!std::memcmp(&entry.camera,&kept,sizeof(kept)));}
+ const auto material_list=get<A>(weapon,0x128),instance=get<A>(material_list,0),effect=get<A>(instance,0x98);
+ sample(1);put(weapon,0x130,2u);scene(true);scene(false);assert(draws==good);put(weapon,0x130,1u);
+ sample(1);put(weapon,0x130,2u);put(gun_model,0xac,2u);scene(true);scene(false);assert(draws==good);
+ put(weapon,0x130,1u);put(gun_model,0xac,1u);
+ sample(1);put(instance,0x98,A(0));scene(true);scene(false);assert(draws==good);put(instance,0x98,effect);
+ sample(1);put(skin,0x2c8,A(0));scene(true);scene(false);assert(draws==good);put(skin,0x2c8,mapped);
+ sample(1);put(skin,0x1c8,0u);scene(true);scene(false);assert(draws==good);put(skin,0x1c8,0xffffu);
+ sample(1);put(command,0x60df8,3u);scene(true);scene(false);assert(draws==good);put(command,0x60df8,1u);
+ sample(1);put(manager,0x60+player*0x200,std::uint8_t(0));scene(true);scene(false);assert(draws==good);put(manager,0x60+player*0x200,std::uint8_t(1));
+ sample(1);fail_camera=true;scene(true);scene(false);fail_camera=false;assert(draws==good&&get<A>(command,0x19f0)==payload);
+ sample(1);put(mfx,0x44,1u);scene(true);scene(false);assert(draws==good);put(mfx,0x44,0u);
+ sample(1);put(mfx,0x40,0u);scene(true);scene(false);assert(draws==good);put(mfx,0x40,layout[0]);
+ sample(1);put(stage,0x2af00,78u);scene(true);scene(false);assert(draws==good);put(stage,0x2af00,77u);
+ sample(1);put(weapon,0x48,A(0));scene(true);scene(false);assert(draws==good);put(weapon,0x48,actor);
+ sample(1);put(actor,0x3ad8,std::uint8_t(1));scene(true);scene(false);assert(draws==good);put(actor,0x3ad8,std::uint8_t(0));
+ sample(1);assert(controls_snapshot.publish(original_settings));scene(true);scene(false);assert(draws==good);
+ assert(controls_snapshot.publish(settings));sample(1);
+ const auto arena_start=get<unsigned>(renderer,0x6f610),index_start=get<unsigned>(renderer,0x106f684);
+ index_limit(true);scene(true);scene(false);
+ assert(get<unsigned>(renderer,0x6f610)==arena_start&&get<unsigned>(renderer,0x106f684)==index_start);
+ assert(alloc_indices(renderer,3)==ring+2*index_start);index_limit(false);
+ sample(1);const auto prior_index=get<unsigned>(renderer,0x106f684);
+ put(renderer,0x6f614,arena_start+160u);scene(true);scene(false);
+ assert(get<unsigned>(renderer,0x6f610)==arena_start&&get<unsigned>(renderer,0x106f684)==prior_index);
+ assert(allocate(renderer,48)==arena+arena_start);put(renderer,0x6f614,0x200000u);
+ sample(1);put(command,0x60df8,3u);const auto rejected_cursor=get<unsigned>(renderer,0x6f610);
+ scene(true);scene(false);assert(get<unsigned>(renderer,0x6f610)==rejected_cursor);put(command,0x60df8,1u);
+ assert(controls_snapshot.publish(settings));sample(1);scene(true);
+ const auto before_children=original_models;auto child_command=[&](unsigned n){
+  const auto child=core+0x1850+n*0x67610;
+  std::memcpy(reinterpret_cast<void*>(child+0x118),reinterpret_cast<const void*>(command+0x118),0x218+get<unsigned>(command,8)*16);
+  put(child,0x60df8,1u);put(child,0x98,n);return child;};
+ const auto child0=child_command(0),child1=child_command(1),child2=child_command(2);
+ auto world=[](A unit,A cmd){fps::Re5FpsWorld::Callback(reinterpret_cast<void*>(unit),reinterpret_cast<void*>(cmd));};
+ world(weapon,child0);assert(original_models==before_children);
+ re5::fps_fx::View effect_view;
+ assert(fps_fx_view(child0,effect_view)&&effect_view.actor==actor&&effect_view.weapon==weapon&&effect_view.view==player
+  &&effect_view.command==child0&&effect_view.stage==stage&&effect_view.presentation_epoch==player_runtime[player].frame.presentation_epoch);
+ const auto placed=fps::product(effect_view.world_d,displayed);
+ for(unsigned row=0;row<4;++row)for(unsigned col=0;col<4;++col)
+  assert(std::fabs(placed.m[row][col]-queued.back().camera.m[row][col])<.01f);
+
+ const auto main_thread=game_test::thread_id;
+ game_test::thread_id=77;std::thread worker([&]{world(actor,child1);world(weapon,child2);});worker.join();assert(original_models==before_children);
+ put(child1,0x210,(std::uint64_t(1)<<48)|(std::uint64_t(1-player)<<32));world(actor,child1);assert(original_models==before_children+1);
+ put(child1,0x210,tag);put(child1,0x98,0u);world(actor,child1);assert(original_models==before_children+2);
+ game_test::thread_id=main_thread;scene(false);world(actor,child0);assert(original_models==before_children+3&&!fps_fx_view(child0,effect_view));
+ const auto before_failed_job=draws;sample(1);index_limit(true);scene(true);child_command(2);game_test::thread_id=77;
+ world(weapon,child2);game_test::thread_id=main_thread;index_limit(false);scene(false);
+ assert(original_models==before_children+4&&draws==before_failed_job);
+ assert(controls_snapshot.publish(original_settings));
+ settings.players[player].free_camera=true;settings.players[player].unified_controls=false;assert(controls_snapshot.publish(settings));
+ for(float motion:{0.f,.8f}){
+  sample(1);auto frame=player_runtime[player].frame;frame.axes.rx=.7f;frame.axes.ry=.4f;frame.axes.ly=motion;assert(published_frames[player].publish(frame));
+  re4::set_saved_x(&regs,19,camera);Re5CameraPoseRestore::Callback(&regs);
+  put(camera,0x60,Vec{0,170,50});put(camera,0x70,Vec{0,1,0});put(camera,0x80,Vec{0,170,-500});
+  orbits[player]={actor,frame.generation,frame.tick-320000,0,0};
+  camera_test::actor_phase(offset(0x2406cc),&regs);
+  fps::CameraSample requested;assert(fps::camera_samples[player].read(requested));
+  const auto dir=sub(requested.pose.target,requested.pose.eye);assert(std::fabs(dir[0])>1&&std::fabs(dir[1])>1);
+ }
+ assert(controls_snapshot.publish(original_settings));
+ settings.players[player].unified_controls=true;settings.players[player].free_camera=true;settings.players[player].right_deadzone=0;assert(controls_snapshot.publish(settings));
+ for(float move:{0.f,.8f}){
+  sample(1,0,0,move,true);scene(true);scene(false);const auto reference_view=displayed;const auto counter=draws;
+  for(unsigned n=0;n<5;++n){sample(1,.7f,.4f,move);scene(true);scene(false);}
+  assert(draws==counter+10&&std::fabs(displayed.m[0][2]-reference_view.m[0][2])>.005f&&std::fabs(displayed.m[1][2]-reference_view.m[1][2])>.005f);
+ }
+ settings.players[player].free_camera=false;settings.players[player].first_person=true;assert(controls_snapshot.publish(settings));
+ for(unsigned handoff=0;handoff<3;++handoff){
+  for(unsigned j=0;j<14;++j){sample(0x1c);scene(true);scene(false);}
+  assert(std::fabs(points.back().x-640)<.02f);
+  if(handoff==0){settings.players[player].first_person=false;assert(controls_snapshot.publish(settings));}
+  if(handoff==1)put(actor,0x3ad8,std::uint8_t(1));
+  sample(handoff==2?0x61:1);scene(true);scene(false);
+  put(actor,0x3ad8,std::uint8_t(0));settings.players[player].first_person=true;assert(controls_snapshot.publish(settings));
+  sample(handoff==1?0x1c:1);scene(true);scene(false);assert(std::fabs(points.back().x-1024)<.02f);
+ }
+ settings.players[player].free_camera=false;settings.players[player].unified_controls=false;settings.players[player].first_person=true;assert(controls_snapshot.publish(settings));
+ sample(1);const auto initial_cursor=get<unsigned>(renderer,0x6f610),prior_pair_count=draws;scene(true);scene(false);
+ const auto native_page=allocate(renderer,4096);
+ assert(draws==prior_pair_count+2&&native_page&&((native_page-(arena+initial_cursor))%4096)==0);
+ // A second scene with the same renderer serial cannot withdraw an earlier
+ // native packet. A replacement source belongs to ordinary rendering until
+ // the next frame, even when its neutral transforms are byte-identical.
+ for(unsigned change=0;change<8;++change){
+  sample(0x1c);scene(true);const auto pair_count=draws;re5::fps_fx::View before;
+  assert(fps_fx_view(command,before));
+  const A owner=change<=1?weapon:change==5?motion:change==6?bank:change==7?ready:actor;
+  const unsigned field=change==0?0x118u:change==1?0x8c8u:change==2?0x15d0u:change==3?0x2570u:change==4?0x8c8u:change==5?0x70u:change==6?8+0x1au*8:0u;
+  const auto original=get<A>(owner,field);
+  const unsigned bytes=change==0?0x2b0u:change==1?2*0xc0u:change==2?0x80u:change==3?0x180u:change==4?14*0xc0u:change==5?8+64*8u:0x60u;
+  const A replacement=storage.make(bytes);std::memcpy(reinterpret_cast<void*>(replacement),reinterpret_cast<const void*>(original),bytes);
+  put(owner,field,replacement);if(change==2){put(weapon,0x15b0,replacement);put(weapon,0x15b8,replacement);}
+  re5::Matrix optical{},projector{};
+  if(change==0){
+   const auto prior_quads=gui_quads;hud();assert(gui_quads==prior_quads);
+   put(owner,field,original);
+   assert(viewmodel_projection(player_runtime[player].frame,camera,player,optical,projector)==DisplayProjection::Unavailable);
+   assert(!fps_fx_view(command,before));
+  }else{
+   assert(!fps_fx_view(command,before)&&viewmodel_projection(player_runtime[player].frame,camera,player,optical,projector)==DisplayProjection::Unavailable);
+  }
+  const auto ordinary=original_models;world(weapon,command);assert(original_models==ordinary+1);scene(false);
+  put(owner,field,replacement);
+  re4::set_saved_x(&regs,19,camera);camera_test::actor_phase(offset(0x2406cc),&regs);
+  scene(true);assert(draws==pair_count&&get<A>(command,0x19f0)==payload&&!fps_fx_view(command,before));
+  world(weapon,command);assert(original_models==ordinary+2);scene(false);
+  assert(viewmodel_projection(player_runtime[player].frame,camera,player,optical,projector)==DisplayProjection::Native);
+  scene(true);assert(draws==pair_count&&get<A>(command,0x19f0)==payload);scene(false);
+  put(owner,field,original);if(change==2){put(weapon,0x15b0,original);put(weapon,0x15b8,original);}
+  sample(1);scene(true);assert(draws==pair_count+2);scene(false);
+ }
+ // An older HUD read can fail after another native serial has published.
+ // Drive that interleaving at the actual memory-query boundary.
+ sample(0x1c);scene(true);scene(false);const auto older=player_runtime[player].frame;
+ re5::Matrix optical{},projector{};const auto prior_observer=camera_test::query_observer;
+ static std::function<void()> advance;static A watched_address=0;
+ watched_address=actor+0x118;advance=[&]{sample(0x1c);scene(true);};
+ camera_test::query_observer=[](A address,Result& result){
+  if(address==watched_address){watched_address=0;advance();result=1;}
+ };
+ assert(viewmodel_projection(older,camera,player,optical,projector)==DisplayProjection::Unavailable);
+ camera_test::query_observer=prior_observer;advance={};assert(!watched_address);
+ assert(viewmodel_projection(player_runtime[player].frame,camera,player,optical,projector)==DisplayProjection::Presented);
+ re5::fps_fx::View newest;assert(fps_fx_view(command,newest));
+ const auto suppressed=original_models;world(weapon,command);assert(original_models==suppressed);scene(false);
+ {
+  const auto prior_hit=hit,prior_origin=ray_origin;
+  const auto root_track=get<re5::GaitValue>(channels,0x48);const auto joint=get<A>(weapon,0x8c8)+0xc0+0x20;
+  const auto inverse=get<A>(gun_model,0x88)+sizeof(M),attachment=main_base+0x1cf9de0+0x10+player*0x40;
+  const auto prior_bind=get<M>(inverse,0),prior_pose=get<M>(joint,0);const auto prior_grip=get<Vec>(attachment,0);
+  const Vec pivot{0,170,0};put(channels,0x48,re5::GaitValue{0,170,0,0});
+  put(attachment,0,Vec{0,0,-10});M inverse_locator=identity();inverse_locator.m[3][2]=24;put(inverse,0,inverse_locator);
+  auto direction=[](float yaw,float pitch)->Vec{return {-std::sin(yaw)*std::cos(pitch),std::sin(pitch),-std::cos(yaw)*std::cos(pitch)};};
+  auto along=[](Vec point,const Vec& direction,float d){for(unsigned i=0;i<3;++i)point[i]+=d*direction[i];return point;};
+  auto pose=[&](float yaw,float pitch,Vec origin){
+   const auto forward=direction(yaw,pitch),right=unit(cross(forward,{0,1,0})),up=cross(right,forward);M m=identity();
+   for(unsigned i=0;i<3;++i){m.m[0][i]=right[i];m.m[1][i]=up[i];m.m[2][i]=-forward[i];m.m[3][i]=origin[i];}put(joint,0,m);
+  };
+  auto screen=[&](const M& view,Vec point){float position[]{point[0],point[1],point[2]};re5::ScreenPoint projected;
+   assert(re5::project(view,saved_projection,position,current_rect,projected));return projected;};
+  const Vec optical_center{640.f,current_rect.top+180.f,0};
+  auto centered=[&](const re5::ScreenPoint& point){return std::fabs(point.x-optical_center[0])<.03f&&std::fabs(point.y-optical_center[1])<.03f;};
+  auto corner=[&]{return std::fabs(points.back().x-1024.f)<.03f&&std::fabs(points.back().y-(current_rect.top+306.f))<.03f;};
+  for(const auto headings:{std::array<float,2>{0,0},std::array<float,2>{.31f,-.18f}}){
+   actor_heading=headings[0];const float yaw=headings[1];const auto flat=direction(actor_heading,0);
+   for(const float pitch:{0.f,.261799388f,-.261799388f}){
+    look_direction=direction(yaw,pitch);const auto muzzle=along(pivot,look_direction,34);ray_origin=muzzle;hit=along(muzzle,look_direction,750);
+    pose(actor_heading,0,along(pivot,flat,34));sample(0x1f);scene(true);scene(false);assert(corner());
+    re5::fps_fx::View flash;
+    for(unsigned i=0;i<14;++i){
+     const float t=std::min(float(i+1)/10.8f,1.f),raise=t*t*(3-2*t);
+     const float live_yaw=actor_heading+raise*(yaw-actor_heading),live_pitch=raise*pitch;
+     pose(live_yaw,live_pitch,along(pivot,direction(live_yaw,live_pitch),34));
+     sample(0x1c);scene(true);assert(fps_fx_view(command,flash));scene(false);
+    }
+    const auto& weapon_view=queued.back().camera;const auto& shot=rays[player];
+    const Vec captured{shot.endpoint[0],shot.endpoint[1],shot.endpoint[2]};
+    assert(shot.valid&&shot.input_frame==player_runtime[player].frame.frame&&captured==hit);
+    const auto actual=screen(displayed,captured),front=screen(weapon_view,hit);
+    assert(centered(actual)&&centered(front)&&centered(points.back()));
+    const auto before_dot=gui_quads;hud();assert(gui_quads==before_dot+1);
+    const auto dot=get<M>(polygon,0x10);
+    assert(std::fabs(dot.m[3][0]+dot_width*.5f-actual.x)<.03f
+     &&std::fabs(current_rect.top+dot.m[3][1]+dot_width*.5f-actual.y)<.03f);
+    for(const auto point:{muzzle,hit}){
+     float effect[]{point[0],point[1],point[2]};assert(re5::fps_fx::displace(effect,flash.world_d));
+     assert(centered(screen(displayed,{effect[0],effect[1],effect[2]})));
+    }
+    const float recoil_pitch=pitch+.08f;pose(yaw,recoil_pitch,muzzle);sample(0x1e);scene(true);scene(false);
+    const auto recoiled=screen(queued.back().camera,along(muzzle,direction(yaw,recoil_pitch),750));
+    assert(centered(points.back())&&std::fabs(recoiled.y-actual.y)>12.f&&centered(screen(displayed,hit)));
+    const auto right=unit(cross(look_direction,{0,1,0}));pose(yaw,pitch,along(muzzle,right,3));sample(0x1e);scene(true);scene(false);
+    assert(std::fabs(points.back().x-640.f)>8.f&&centered(screen(displayed,hit)));
+    pose(actor_heading,0,along(pivot,flat,34));sample(0x1f);scene(true);scene(false);assert(corner());
+   }
+  }
+  // Native arm motion raises and releases over several frames at a sustained
+  // upward look angle. The first transition frame at either end stays near
+  // the preceding pose, with the complete travel visible before it settles.
+  actor_heading=0;look_direction=direction(0,.261799388f);
+  float last_x=1024;
+  for(bool raising:{true,false}){
+   for(unsigned n=1;n<=14;++n){
+    const float progress=std::min(n/10.8f,1.f),phase=raising?progress:1-progress;
+    const float native_pitch=.261799388f*phase;pose(0,native_pitch,along(pivot,direction(0,native_pitch),34));
+    sample(raising?0x1cu:1u);scene(true);scene(false);const auto x=points.back().x;
+    assert((raising?x<=last_x+.05f:x>=last_x-.05f)&&std::fabs(x-last_x)<62.f);last_x=x;
+   }
+   if(raising)assert(centered(points.back()));else assert(corner());
+  }
+  actor_heading=0;look_direction={0,0,-1};hit=prior_hit;ray_origin=prior_origin;
+  put(channels,0x48,root_track);put(joint,0,prior_pose);put(inverse,0,prior_bind);put(attachment,0,prior_grip);
+ }
+ native_gui[player]=saved_gui;put(main_base,0x1cd9fc0,saved_hud_slot);
+ first_person_verified=false;settings.players[player].free_camera=true;
+ auto fallback=[&](bool saved_fps){
+  settings.players[player].first_person=saved_fps;assert(controls_snapshot.publish(settings));sample(1,.7f,.4f,0.f,true);
+  auto f=player_runtime[player].frame;f.axes.rx=.7f;f.axes.ry=.4f;assert(published_frames[player].publish(f));orbits[player]={actor,f.generation,f.tick-320000,0,0};
+  re4::set_saved_x(&regs,19,camera);Re5CameraPoseRestore::Callback(&regs);
+  put(camera,0x60,Vec{0,170,50});put(camera,0x70,Vec{0,1,0});put(camera,0x80,Vec{0,170,-500});camera_test::actor_phase(offset(0x2406cc),&regs);
+  return get<Vec>(camera,0x60);};
+ const auto saved_on=fallback(true),saved_off=fallback(false);
+ assert(std::fabs(saved_off[0])>.1f&&std::fabs(saved_off[1]-170)>.1f&&saved_on==saved_off);
+ settings.players[player].unified_controls=true;settings.players[player].first_person=true;settings.players[player].third_person_distance=1.3f;
+ assert(controls_snapshot.publish(settings));sample(1,.7f,.4f,.8f,true);const auto effective=player_runtime[player].frame;
+ re5::Settings stored;assert(controls_snapshot.read(stored)&&stored.players[player].first_person&&!effective.settings.first_person);
+ assert(framing_settings_current(effective)&&ordinary_locomotion_detail::allowed(effective));
+ const auto component=camera+0xdb0;put(component,0x160,Vec{0,170,50});put(component,0x170,Vec{0,1,0});put(component,0x180,Vec{0,170,-500});
+ re4::set_saved_x(&regs,19,component);camera_test::actor_phase(offset(0x24aa54),&regs);
+ assert((get<Vec>(component,0x160)!=Vec{0,170,50}));
+ first_person_verified=true;
+ assert(controls_snapshot.publish(original_settings));
+ put(main_base,0x26aa270,old_core);put(main_base,0x26a8ba8,old_jobs);
+ observe_world=nullptr;put(main_base,0x26a9998,old_skin);fps::api=original_api;gait_runtime.backend=previous_gait;put(actor,0,actor_backup);put(main_base,0x26a96a0,render_manager);put(main_base,0x26a9af8,old_shader);put(main_base,0x1cf7a40,old_stage);
+}
+}

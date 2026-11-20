@@ -1,7 +1,7 @@
 // RE5 latest and installed legacy adapters. Exact image/instruction checks precede hook installation.
 #include "lib.hpp"
 #include "nn/fs.hpp"
-#include "re5/profile.hpp"
+#include "re5/identity_profile.hpp"
 #include "re5/shared.hpp"
 #include "re5/runtime_probe.hpp"
 #include "re5/camera_probe.hpp"
@@ -11,6 +11,9 @@
 #include "re5/frame_snapshot.hpp"
 #include "re5/player_input.hpp"
 #include "re5/gait.hpp"
+#include "re4/viewmodel.hpp"
+#include "re5/viewmodel_mesh.hpp"
+#include "re5/viewmodel_fx.hpp"
 #include "re4/sensor.hpp"
 #include "re4/unified.hpp"
 #include "re5/reticle.hpp"
@@ -22,6 +25,7 @@
 namespace {
 std::uintptr_t main_base=0,sdk_base=0;
 std::atomic<bool> game_active{false},settings_loaded{false};
+bool first_person_verified=false;
 std::atomic_flag settings_guard=ATOMIC_FLAG_INIT;
 __attribute__((used,section(".data.re5controls"))) volatile re5::SharedControl shared_control{};
 __attribute__((used,section(".data.re5identity"))) volatile re5::ImageIdentity image_identity{};
@@ -95,10 +99,19 @@ void poll_settings(){
  settings_loaded.store(true,std::memory_order_release);
  __atomic_store_n(&shared_control.status,1,__ATOMIC_RELEASE);
 }
+// Persist the user's preference across builds. Mandatory-only profiles run
+// the accepted third-person control paths wherever live settings are read.
+bool runtime_settings(re5::Settings& settings){
+ if(!controls_snapshot.read(settings))return false;
+ if(!first_person_verified)for(auto& player:settings.players)player.first_person=false;
+ return true;
+}
 float saved_s(const void* context,unsigned index){float value=0;std::memcpy(&value,static_cast<const std::uint8_t*>(context)+index*16,4);return value;}
 void set_saved_s(void* context,unsigned index,float value){std::memcpy(static_cast<std::uint8_t*>(context)+index*16,&value,4);}
 #include "runtime.inc"
 #include "reticle.inc"
+#include "first_person.inc"
+#include "first_person_fx.inc"
 HOOK_DEFINE_TRAMPOLINE(Re5CameraUpdate){static void Callback(void* manager){
  poll_settings();
  if(game_active.load(std::memory_order_acquire)&&runtime_probe_recorder.needs_poll())runtime_probe_recorder.poll(svcGetSystemTick());
@@ -155,18 +168,22 @@ extern "C" void exl_main(void*,void*){
  const auto initial=re5::initial_shared_control();auto* out=reinterpret_cast<volatile std::uint8_t*>(&shared_control);
  for(unsigned i=0;i<sizeof(initial);++i)out[i]=reinterpret_cast<const std::uint8_t*>(&initial)[i];
  shared_control.capabilities=re5::kCapabilityFiltering|re5::kCapabilityAntiAliasing|re5::kCapabilityDistance|re5::kCapabilityShadows|re5::kCapabilityGyro|re5::kCapabilitySticks|re5::kCapabilityMovement|re5::kCapabilityCamera|re5::kCapabilityReticle;
+ first_person_verified=re5::profile::first_person_matches(reinterpret_cast<const std::uint8_t*>(main_base),main.m_Total.m_Size,build);
+ const bool effects_verified=first_person_verified&&re5::fps_fx::profile::matches(reinterpret_cast<const std::uint8_t*>(main_base),main.m_Total.m_Size,build);
  exl::hook::Initialize();
  install_controls();
  install_reticle();
+ if(first_person_verified)fps::install();
+ if(effects_verified)weapon_flash::install();
  Re5CameraUpdate::InstallAtOffset(re5::profile::offset<re5::profile::camera_update>());Re5SamplerCreate::InstallAtOffset(re5::profile::offset<re5::profile::sampler_create>());
  Re5ProjectionFar::InstallAtOffset(re5::profile::offset<0x23AE94>());Re5CullingFar::InstallAtOffset(re5::profile::offset<0x10437C4>());Re5PostAA::InstallAtOffset(re5::profile::offset<0xCFEB38>());
  Re5Shadow0::InstallAtOffset(re5::profile::offset<0x1A09D0>());Re5Shadow1::InstallAtOffset(re5::profile::offset<0x1A09E8>());
  // Publish the immutable proof only after exact main/SDK guards and all hooks.
- re5::ImageIdentity identity{};std::memcpy(identity.marker,re5::kImageIdentityMarker,16);identity.abi=1;
+ re5::ImageIdentity identity{};std::memcpy(identity.marker,re5::kImageIdentityMarker,16);identity.abi=2;
  const auto verified_profile=re5::profile::view(build);
  std::memcpy(identity.build_id,verified_profile.id->data(),32);
  std::memcpy(identity.sdk_build_id,re5::profile::sdk_build_id.data(),32);
- identity.main_base=main_base;identity.main_size=main.m_Total.m_Size;identity.guard_count=verified_profile.count;
+ identity.main_base=main_base;identity.main_size=main.m_Total.m_Size;identity.guard_count=re5::profile::verified_words(build,first_person_verified,effects_verified);identity.reserved=!first_person_verified?1u:effects_verified?0u:2u;
  auto* identity_bytes=reinterpret_cast<volatile std::uint8_t*>(&image_identity);
  for(unsigned i=0;i<sizeof(identity);++i)identity_bytes[i]=reinterpret_cast<const std::uint8_t*>(&identity)[i];
  __atomic_store_n(&image_identity.status,1,__ATOMIC_RELEASE);

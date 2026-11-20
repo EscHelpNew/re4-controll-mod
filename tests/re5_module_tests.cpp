@@ -64,6 +64,22 @@ inline void (*local_input_observer)(void*,void*)=nullptr;
 void test_Re5LocalInput(void* command,void* actor){if(local_input_observer)local_input_observer(command,actor);}
 void test_Re5Polar(void*){}
 void test_Re5NativeGyro(float*,void*){}
+void test_Re5FpsBegin(exl::hook::InlineFloatCtx*){}
+void test_Re5FpsEnd(exl::hook::InlineFloatCtx*){}
+inline unsigned original_models=0;
+inline void (*observe_world)(void*,void*)=nullptr;
+void test_Re5FpsWorld(void* unit,void* command){++original_models;if(observe_world)observe_world(unit,command);}
+void test_Re5FxEvent(exl::hook::InlineFloatCtx*){}
+void test_Re5FxVisible(exl::hook::InlineFloatCtx*){}
+void test_Re5FxDraw(exl::hook::InlineFloatCtx*){}
+void test_Re5FxCull(exl::hook::InlineFloatCtx*){}
+void test_Re5FxRadialLod(exl::hook::InlineFloatCtx*){}
+void test_Re5FxFlameLod(exl::hook::InlineFloatCtx*){}
+void test_Re5FxRadialSort(exl::hook::InlineFloatCtx*){}
+void test_Re5FxFlameSort(exl::hook::InlineFloatCtx*){}
+void test_Re5FxEye(exl::hook::InlineFloatCtx*){}
+void test_Re5FxRadialWrite(exl::hook::InlineFloatCtx*){}
+void test_Re5FxFlameWrite(exl::hook::InlineFloatCtx*){}
 void test_Re5RayCapture(exl::hook::InlineFloatCtx*){}
 void test_Re5CockpitDraw(void*,void*){}
 void test_Re5CameraUpdate(void*);
@@ -130,6 +146,7 @@ void review_check(bool,const char*);
 #include "re5_runtime_combat_camera_fixture.hpp"
 #include "re5_runtime_aim_camera_fixture.hpp"
 #include "re5_runtime_locomotion_fixture.hpp"
+#include "re5_runtime_viewmodel_fixture.hpp"
 namespace {void test_Re5CameraFollow(void* owner,float dt){re5_follow_test::native(reinterpret_cast<std::uintptr_t>(owner),dt);}}
 unsigned review_failures=0;
 void review_check(bool pass,const char* message){if(!pass){std::fprintf(stderr,"FINAL REVIEW: %s\n",message);++review_failures;}}
@@ -150,10 +167,32 @@ int main(){
  const auto tested_view=re5::profile::view(tested_build);
  main[tested_view.sites[0].offset]^=1;exl_main(nullptr,nullptr);assert(game_test::installed==0);main[tested_view.sites[0].offset]^=1;
  sdk[re5::profile::sdk_sites[0].offset]^=1;exl_main(nullptr,nullptr);assert(game_test::installed==0);sdk[re5::profile::sdk_sites[0].offset]^=1;
+ // Losing an optional FPS word must preserve the supported controls image.
+ const auto fps_profile=re5::profile::first_person_sites(tested_build);
+ const auto relocated=re5::profile::first_person_pointers(tested_build);
+ for(std::size_t i=0;i<fps_profile.count;++i)put(main,fps_profile.sites[i].offset,fps_profile.sites[i].instruction);
+ for(const auto& value:relocated)put(main,value.offset,reinterpret_cast<std::uintptr_t>(main.data())+value.target);
+ for(unsigned mismatch=0;mismatch<2;++mismatch){
+  const auto corrupt=mismatch?relocated[0].offset:fps_profile.sites[0].offset;
+  main[corrupt]^=1;exl_main(nullptr,nullptr);
+  assert(game_active&&game_test::initialized==1&&!first_person_verified&&!fps::api.view&&image_identity.abi==2&&image_identity.reserved==1);
+  assert(image_identity.guard_count==re5::profile::verified_words(tested_build,false));
+  const auto fps_hook=re5::profile::offset<0x104476c>();
+  assert(std::find(game_test::installed_offsets.begin(),game_test::installed_offsets.end(),fps_hook)==game_test::installed_offsets.end());
+  assert(std::find(game_test::installed_offsets.begin(),game_test::installed_offsets.end(),re5::profile::offset<re5::profile::sampler_create>())!=game_test::installed_offsets.end());
+  game_active=false;game_test::initialized=game_test::installed=0;game_test::installed_offsets.clear();camera_test::hooks.clear();camera_test::follows.clear();main[corrupt]^=1;
+ }
  exl_main(nullptr,nullptr);assert(game_test::initialized==1&&shared_control.status==0);
  assert(re5::profile::selected_build==tested_build);
- assert(image_identity.status==1&&image_identity.abi==1&&image_identity.reserved==0);
- assert(image_identity.main_base==main_base&&image_identity.main_size==main.size()&&image_identity.guard_count==tested_view.count);
+ // The main render group must wrap native scene work even when world culling
+ // emits neither the actor nor the equipped mesh.
+ for(auto address:{0x104476cu,0x1044774u}){
+  const auto actual=address-(tested_build==re5::profile::Build::Legacy?0x160:0);
+  review_check(std::any_of(camera_test::hooks.begin(),camera_test::hooks.end(),[&](auto hook){return hook.offset==actual;}),"missing native FPS main-view callback");
+ }
+
+ assert(image_identity.status==1&&image_identity.abi==2&&image_identity.reserved==2);
+ assert(image_identity.main_base==main_base&&image_identity.main_size==main.size()&&image_identity.guard_count==re5::profile::verified_words(tested_build,true));
  for(unsigned i=0;i<16;++i)assert(image_identity.marker[i]==re5::kImageIdentityMarker[i]);
  for(unsigned i=0;i<32;++i)assert(image_identity.build_id[i]==(*tested_view.id)[i]&&image_identity.sdk_build_id[i]==re5::profile::sdk_build_id[i]);
 #ifdef RE5_TEST_LEGACY
@@ -344,7 +383,7 @@ int main(){
  put(actors,0x8D0,reinterpret_cast<std::uintptr_t>(mapping.data()));put(actors,0x8C8,reinterpret_cast<std::uintptr_t>(bones.data()));put(actors,0x8C0,std::uint32_t(3));
  for(unsigned i=0;i<3;++i){put(bones,0xC0+0x50+i*4,float(10*(i+1)));put(bones,0x180+0x50+i*4,float(12*(i+1)));}
  control.settings.first_person=true;control.settings.free_camera=false;control.action=0x1C;re4::set_saved_x(&context,19,cam);publish_test_control();Re5CameraRig::Callback(&context);
- float anchor[3];std::memcpy(anchor,camera.data()+0x60,12);assert(anchor[0]==11&&anchor[1]==22&&anchor[2]==33);
+ float anchor[3];assert(head_anchor(actor,anchor));assert(!camera_poses[0].state.pending(cam));assert(anchor[0]==11&&anchor[1]==22&&anchor[2]==33);
  // Ordinary first-person placement retains native viewing direction, including
  // a steep view: only an owned free orbit may rotate that direction.
  re4::set_saved_x(&context,19,cam);Re5CameraPoseRestore::Callback(&context);
@@ -402,8 +441,15 @@ int main(){
   for(unsigned frame=0;frame<3;++frame){const float old_body=actor_yaw();auto d=camera_frame(16384,16384);
    assert(actor_yaw()<old_body-.000001f); // Right stick turns the owned body with the camera.
    const float camera_turn=std::remainder(std::atan2(d[0],d[2])-std::atan2(previous[0],previous[2]),6.28318530718f);
-   review_check(std::fabs(camera_turn-std::remainder(actor_yaw()-old_body,6.28318530718f))<.00001f,first_person?"R1 first-person camera/body yaw differs":"R1 third-person camera/body yaw differs");
-   review_check(d[1]>previous[1]+.0001f,first_person?"R1 first-person free look ignores upward Y":"R1 third-person upward stick looks down");previous=d;
+   if(first_person){
+    // No armed resource in this fixture. The native rig must keep the
+    // frame's exact orientation while actor input still turns the body.
+    assert((d==std::array<float,3>{0,0,10}));
+   }else{
+    review_check(std::fabs(camera_turn-std::remainder(actor_yaw()-old_body,6.28318530718f))<.00001f,"R1 third-person camera/body yaw differs");
+    review_check(d[1]>previous[1]+.0001f,"R1 third-person upward stick looks down");
+   }
+   previous=d;
   }
   // Modern retains RE4/RE6's measured brake, then holds its final heading.
   for(unsigned frame=0;frame<36;++frame)camera_frame(0,0);
@@ -459,8 +505,8 @@ int main(){
  wanted.players[0].first_person=true;assert(controls_snapshot.publish(wanted));
  camera_frame(0,0);camera_frame(0,0);re4::set_saved_x(&context,19,cam);Re5CameraPoseRestore::Callback(&context);
  seed_camera();Re5CameraRig::Callback(&context);
- auto saved_restore=camera_poses[0].state;re5::CameraPose native_before;
- assert(saved_restore.take({cam,actor,player_runtime[0].frame.player.command,0},game_test::tick,native_before));
+ assert(!camera_poses[0].state.pending(cam));re5::CameraPose native_before;
+ std::memcpy(native_before.eye.data(),camera.data()+0x60,12);std::memcpy(native_before.up.data(),camera.data()+0x70,12);std::memcpy(native_before.target.data(),camera.data()+0x80,12);
  assert(!camera_poses[0].lock.test_and_set());Re5CameraPoseRestore::Callback(&context);camera_poses[0].lock.clear();
  put(actors,0x60,3.f);fake_local(actor);actor_phase();
  re4::set_saved_x(&context,19,cam);Re5CameraRig::Callback(&context);Re5CameraPoseRestore::Callback(&context);
@@ -966,13 +1012,14 @@ int main(){
   re5_gait_test::put(current+0x2570,reinterpret_cast<std::uintptr_t>(neck.data()));put(neck,0x30,current);mapping[4]=0;mapping[56]=1;mapping[57]=2;
   wanted.players[player]=re4::re6_profile();wanted.players[player].gyro_enabled=false;wanted.players[player].right_deadzone=0;wanted.players[player].third_person_distance=1.2f;assert(controls_snapshot.publish(wanted));
   player_runtime[player].anchored=false;player_runtime[player].look.reset();anchored_looks[player]={};fake_heading(current,0);
-  auto publish=[&](std::array<float,3> position,float heading,unsigned action=1,bool reset=false){
+  auto publish=[&](std::array<float,3> position,float heading,unsigned action=1,bool reset=false,float right_x=0,float right_y=0,float move=0){
    if(reset){player_runtime[player].frame.valid=false;player_runtime[player].anchored=false;player_runtime[player].look.reset();anchored_looks[player]={};}
    re5_gait_test::put(current+0x1B40,action);re5_gait_test::put(current+0x3F0E,std::uint8_t(action==0x1F?1:0));
    re5_gait_test::put(current+0x60,position);fake_heading(current,heading);fake_local(current);fake_world(current);
    for(unsigned bone:{0u,1u,2u})for(unsigned axis=0;axis<3;++axis)put(bones,bone*0xC0+0x50+axis*4,position[axis]+(axis==1?170.f:0.f));
-   game_test::tick+=320000;pad.lx=pad.ly=pad.rx=pad.ry=0;observed_pad(&pad,player?1:3,1);Re5LocalInput::Callback(reinterpret_cast<void*>(command),reinterpret_cast<void*>(current));
-   player_runtime[player].frame.look_integral=heading;player_runtime[player].frame.native_heading=0;
+   game_test::tick+=320000;pad.lx=0;pad.ly=int(move*32767);pad.rx=int(right_x*32767);pad.ry=int(right_y*32767);observed_pad(&pad,player?1:3,1);Re5LocalInput::Callback(reinterpret_cast<void*>(command),reinterpret_cast<void*>(current));
+   if(right_x==0)player_runtime[player].frame.look_integral=heading;
+   player_runtime[player].frame.native_heading=0;
    if(action>8)player_runtime[player].frame.heading_valid=false;
    assert(published_frames[player].publish(player_runtime[player].frame));
    re4::set_saved_x(&context,19,current);camera_test::actor_phase(tested_build==re5::profile::Build::Legacy?0x24DC00:0x24DDE0,&context);fake_world(current);
@@ -981,6 +1028,7 @@ int main(){
   re5_locomotion_test::run(player,current,current_camera,(player?wrapper2:wrapper)+0x350,player?raw2:raw,wanted);
   re5_aim_camera_test::run(player,current,current_camera,reinterpret_cast<std::uintptr_t>(laser.data()),publish);
   re5_combat_camera_test::run(player,current,current_camera,reinterpret_cast<std::uintptr_t>(laser.data()),publish);
+  re5_viewmodel_test::run(player,current,current_camera,reinterpret_cast<std::uintptr_t>(laser.data()),publish);
  }
  assert(review_failures==0);
  std::puts("RE5 actual module: guarded hooks, cold settings, native resource ownership and live graphics PASS");

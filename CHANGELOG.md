@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.28.33 (unreleased first-person candidate)
+
+### Added
+
+- Native first-person arms and held weapons for qualified RE4/RE5 models, with smooth centered aim/fire and lower-right rest/reload. Reload keeps the corner while aim is held.
+- Separate RE5 local-player views and qualified handgun flash placement, preserving native weapon effects outside the supported presentation path.
+
+### Fixed
+
+- Keep first-person camera, displayed weapon, native-hit marker and resource ownership together across aim transitions, updates, native handoffs and worker draws.
+
+First-person hardware acceptance is pending. Native scopes and unqualified actions/layouts keep native presentation. The published 0.28.32 third-person acceptance does not certify this new mode.
+
 ## 0.28.32 (2026-11-19; includes changes since public 0.28.27)
 
 ### Added

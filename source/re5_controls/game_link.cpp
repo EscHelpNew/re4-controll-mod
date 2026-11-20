@@ -1,5 +1,5 @@
 #include "game_link.hpp"
-#include "re5/profile.hpp"
+#include "re5/identity_profile.hpp"
 #include "re5/native_input.hpp"
 #include "re5/runtime_probe.hpp"
 #include "re4/version.hpp"
@@ -78,10 +78,10 @@ bool re5_image_identity(Service* service,u64 address,Re5Build build,Re5Extents m
             &&re5_same_process(pid);
     };
     if(!read(first)||!read(second)||std::memcmp(&first,&second,sizeof(first)))return false;
-    return !std::memcmp(first.marker,re5::kImageIdentityMarker,16)&&first.abi==1&&first.status==1
+    return !std::memcmp(first.marker,re5::kImageIdentityMarker,16)&&first.status==1
         &&!std::memcmp(first.build_id,profile.id->data(),32)
         &&!std::memcmp(first.sdk_build_id,re5::profile::sdk_build_id.data(),32)
-        &&first.main_base==main.base&&first.main_size==main.size&&first.guard_count==profile.count&&!first.reserved;
+        &&first.main_base==main.base&&first.main_size==main.size&&re5::profile::verified_identity(build,first.abi,first.guard_count,first.reserved);
 }
 #include "input_probe.inc"
 #include "camera_probe.inc"

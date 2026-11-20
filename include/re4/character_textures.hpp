@@ -13,7 +13,7 @@ struct CharacterTextureTables {
     const void* descriptors=nullptr;std::size_t descriptor_count=0,sweep_descriptor_count=0;
     const void* gpu_objects=nullptr;std::size_t gpu_object_count=0;
 };
-struct CharacterTexturePins {std::array<std::uint32_t,2> ids{};std::size_t count=0;};
+struct CharacterTexturePins {std::array<std::uint32_t,64> ids{};std::size_t count=0;};
 enum class CharacterTextureOperation {Exact,Group,MaskedGroup,SelectiveSweep,RendererTeardown};
 struct CharacterTextureRequest {CharacterTextureOperation operation;std::uint32_t pack_or_group=0,delay=0,option_mask=0;};
 enum class CharacterTextureAction {Native,Apply,RetireRenderer};

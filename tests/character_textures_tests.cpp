@@ -109,7 +109,12 @@ void invalid_views_pins_and_teardown_request_retirement(){
     t=f.tables();t.descriptor_count=3001;p=plan_character_textures(t,pins(),group());CHECK(p.action==CharacterTextureAction::RetireRenderer);
     t=f.tables();t.sweep_descriptor_count=3001;p=plan_character_textures(t,pins(),{CharacterTextureOperation::SelectiveSweep,0,0,0});CHECK(p.action==CharacterTextureAction::RetireRenderer);
     t=f.tables();t.registry=nullptr;p=plan_character_textures(t,pins(),group());CHECK(p.action==CharacterTextureAction::RetireRenderer);
-    auto invalid=pins();invalid.count=3;p=plan_character_textures(f.tables(),invalid,group());CHECK(p.action==CharacterTextureAction::RetireRenderer);
+    const CharacterTexturePins mixed{{{ashley,other,0x02000001}},3};
+    for(const auto id:{ashley,other,0x02000001u}){
+        p=plan_character_textures(f.tables(),mixed,{CharacterTextureOperation::Exact,id,0,0});
+        CHECK(p.action==CharacterTextureAction::Apply&&p.free_count==0);
+    }
+    auto invalid=pins();invalid.count=invalid.ids.size()+1;p=plan_character_textures(f.tables(),invalid,group());CHECK(p.action==CharacterTextureAction::RetireRenderer);
     invalid=pins(0xffffffffu);p=plan_character_textures(f.tables(),invalid,group());CHECK(p.action==CharacterTextureAction::RetireRenderer);
     p=plan_character_textures(f.tables(),pins(),{CharacterTextureOperation::RendererTeardown,0,0,0});
     CHECK(p.action==CharacterTextureAction::RetireRenderer&&!apply_character_texture_plan(p,f.tables(),f.callbacks()));

@@ -28,12 +28,13 @@ constexpr u8 old_id[32]={0xC5,0x17,0xEC,0xBB,0x79,0xDE,0x97,0x33,0x8E,0x98,0x14,
 constexpr u8 latest_id[32]={0x4E,0x46,0x40,0x1B,0xF2,0xFE,0x53,0xA4,0x4B,0x69,0xCC,0x07,0xFD,0x95,0x1F,0xE6};
 // Independent raw wire fixture, without a production identity serializer.
 void install_proof(bool legacy){
-    std::array<u8,112> proof{};std::memcpy(proof.data(),"RE5CTL_IMAGE1",13);proof[16]=1;proof[20]=1;
+    std::array<u8,112> proof{};std::memcpy(proof.data(),"RE5CTL_IMAGE1",13);proof[16]=2;proof[20]=1;
     std::memcpy(proof.data()+24,legacy?old_id:latest_id,32);
     const u8 sdk[32]={0xB2,0x87,0x2A,0x7B,0xCC,0x58,0x99,0x69,0xFB,0x7A,0xFB,0x8E,0x37,0x24,0x14,0xE4,0xFA,0xC5,0xA7,0x50};
     std::memcpy(proof.data()+56,sdk,32);
     for(unsigned i=0;i<8;++i){proof[88+i]=u8(probe_base>>(8*i));proof[96+i]=u8(0x26ac000ULL>>(8*i));}
-    proof[104]=0x2B;proof[105]=0x0C; // 3115 guarded immutable words, little-endian.
+    proof[104]=0x04;proof[105]=0x16; // 5636 guarded words, little-endian.
+    proof[108]=2; // Verified core FPS; optional effects are independently unavailable.
     std::memcpy(memory.data()+8+384,proof.data(),proof.size());
 }
 // Independent 192-byte optional diagnostic ABI fixture; no production serializer.
@@ -213,6 +214,14 @@ Result test_dispatch(Service*,unsigned cmd,const void* in,std::size_t,void* out,
     return 0;
 }
 int main(){
+    for(bool legacy:{false,true})for(unsigned mode:{0u,1u,2u}){
+        reset();zero_build_id=true;main_base_value=probe_base;main_size_value=0x26ac000;note_kind=legacy?1:0;install_proof(legacy);
+        const auto build=legacy?re5::profile::Build::Legacy:re5::profile::Build::Latest;
+        const auto count=re5::profile::verified_words(build,mode!=1,mode==0);
+        for(unsigned i=0;i<4;++i){memory[8+384+104+i]=u8(count>>(8*i));memory[8+384+108+i]=u8(mode>>(8*i));}
+        Re5GameLink verified;verified.initialize();assert(verified.connect()&&writes==0);verified.close();
+    }
+
     re5::profile::selected_build=re5::profile::Build::None; // Overlay recovery never selects native address globals.
     // Rejecting all zero IDs prevents valid old/latest native modules from being configured.
     Re5GameLink probe_link;
@@ -495,6 +504,14 @@ int main(){
     for(bool legacy:{false,true}){
         reset();zero_build_id=true;main_base_value=probe_base;main_size_value=0x26ac000;note_kind=legacy?1:0;
         install_proof(legacy);recovered.initialize();assert(recovered.connect());assert(note_calls==2&&proof_calls==2);
+        recovered.close();
+        reset();zero_build_id=true;main_base_value=probe_base;main_size_value=0x26ac000;note_kind=legacy?1:0;install_proof(legacy);
+        auto* identity=memory.data()+8+384;identity[104]=0x49;identity[105]=0x0C;identity[108]=1; // mandatory 3115 main + 30 SDK words
+        recovered.initialize();assert(recovered.connect());recovered.close();
+        identity[16]=1;identity[104]=0x2b;identity[105]=0x0c;identity[108]=0; // accepted .32 wire identity
+        recovered.initialize();assert(!recovered.connect());recovered.close();
+        reset();zero_build_id=true;main_base_value=probe_base;main_size_value=0x26ac000;note_kind=legacy?1:0;install_proof(legacy);
+        recovered.initialize();assert(recovered.connect());
         re5::Settings edited;edited.players[1].gyro_speed=2.5f;
         assert(recovered.apply(edited)&&writes==3&&snapshot().sequence==6);
         assert(note_calls==4&&proof_calls==4);recovered.close();

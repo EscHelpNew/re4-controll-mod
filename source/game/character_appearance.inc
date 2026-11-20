@@ -173,7 +173,7 @@ struct CharacterBank : CharacterBinding {
 CharacterBank character_banks[2];
 std::atomic<std::uint64_t> character_menu_generation{1};
 std::atomic_flag character_render_lock=ATOMIC_FLAG_INIT;
-std::atomic<bool> character_teardown{false};
+std::atomic<bool> character_teardown{false},character_destroying_textures{false};
 std::atomic<std::uint64_t> character_serial{0};
 std::atomic<std::uint64_t> character_renderer_generation{1};
 std::atomic<bool> character_renderer_ready{false};
@@ -287,7 +287,7 @@ void character_appearance_reset(){
     }
     character_native={};character_mount[0]=0;character_mount_ready.store(false);
     character_desired=re4::CharacterAppearance::Leon;character_error=re4::CharacterAppearanceError::None;
-    character_teardown.store(false);character_renderer_ready.store(false);character_render_lock.clear();
+    character_teardown.store(false);character_destroying_textures.store(false);character_renderer_ready.store(false);character_render_lock.clear();
 }
 template<class Reader> bool character_effect_supported_read(std::uintptr_t effect,unsigned flags,Reader& reader){
     if(!effect||!(flags&0x10))return true;
@@ -756,6 +756,13 @@ void character_appearance_update(void* actor){
     }
 }
 
+void fps_marker_owner(std::atomic<std::uint64_t>*,bool&,bool&);
+void fps_frame_end();
+void fps_texture_pins(re4::CharacterTexturePins&);
+void fps_texture_fault();
+void fps_begin_teardown();
+void fps_renderer_stopped();
+void character_appearance_queue_marker(std::atomic<std::uint64_t>&,std::uint64_t);
 // Command header +8/+A is written by native24FB80 and must remain unchanged.
 void character_appearance_marker(void* command){
     auto* ack=character_value<std::atomic<std::uint64_t>*>(command,0x18);
@@ -765,6 +772,7 @@ void character_appearance_marker(void* command){
         for(auto& slot:bank.slot_ack)owned|=ack==&slot;
         for(auto& slot:bank.menu.slot_ack)owned|=ack==&slot;
     }
+    fps_marker_owner(ack,owned,gpu_finish);
     if(!owned)return;
     if(!gpu_finish){
         // 244A50/239930/239A30 copy raw deformation arrays into native GPU
@@ -787,23 +795,27 @@ void* character_graphics_context(void* software){
     std::uintptr_t gpu=0;
     return index==0&&character_read(main_base+0x1180D40+0x140,gpu)?reinterpret_cast<void*>(gpu):nullptr;
 }
+void character_appearance_queue_marker(std::atomic<std::uint64_t>& ack,std::uint64_t value){
+    if(!value||ack.load(std::memory_order_acquire)>=value)return;
+    auto* command=character_native.command(0x20);
+    if(!command)return;
+    character_store(command,0,&character_appearance_marker);
+    character_store(command,0x10,value);
+    character_store(command,0x18,&ack);
+}
 HOOK_DEFINE_TRAMPOLINE(CharacterFrameEnd) {
     static void Callback(void* framebuffer,unsigned present){
         Orig(framebuffer,present);
         if(character_teardown.load(std::memory_order_acquire)||!character_native.command)return;
+        fps_frame_end();
         for(auto& b:character_banks){
             const auto phase=b.phase.load(std::memory_order_acquire);const auto token=b.token.load(std::memory_order_acquire);
             if(phase==CharacterPhase::Free||phase==CharacterPhase::Reading)continue;
-            const auto queue=[](std::atomic<std::uint64_t>& ack,std::uint64_t value){
-                if(!value||ack.load(std::memory_order_acquire)>=value)return;
-                auto* command=character_native.command(0x20);if(!command)return;
-                character_store(command,0,&character_appearance_marker);character_store(command,0x10,value);character_store(command,0x18,&ack);
-            };
             if(phase==CharacterPhase::Reservations||phase==CharacterPhase::CancelReservations||phase==CharacterPhase::Invalidating)continue;
-            if(phase==CharacterPhase::Probe||phase==CharacterPhase::UploadProbe||phase==CharacterPhase::Retiring)queue(b.ack,token);
+            if(phase==CharacterPhase::Probe||phase==CharacterPhase::UploadProbe||phase==CharacterPhase::Retiring)character_appearance_queue_marker(b.ack,token);
             for(unsigned slot=0;slot<3;++slot){
-                queue(b.slot_ack[slot],b.slot_token[slot].load(std::memory_order_acquire));
-                queue(b.menu.slot_ack[slot],b.menu.slot_token[slot].load(std::memory_order_acquire));
+                character_appearance_queue_marker(b.slot_ack[slot],b.slot_token[slot].load(std::memory_order_acquire));
+                character_appearance_queue_marker(b.menu.slot_ack[slot],b.menu.slot_token[slot].load(std::memory_order_acquire));
             }
         }
     }
@@ -1948,6 +1960,11 @@ bool character_held_draw(CharacterBank& bank,CharacterBinding& binding,unsigned 
 HOOK_DEFINE_TRAMPOLINE(CharacterDraw) {
     static void Callback(void* actor,void* chain,const float* view,unsigned flags){
         if(character_render_lock.test_and_set(std::memory_order_acquire)){Orig(actor,chain,view,flags);return;}
+        if(fps_hide_world(actor,chain,view,flags)){
+            // Keep per-model projected/contact shadows on their actual owner.
+            character_render_lock.clear(std::memory_order_release);
+            Orig(actor,static_cast<void*>(nullptr),view,flags);return;
+        }
         re4::ViewMatrix3x4 case_view;
         if(character_case_view(actor,view,case_view))view=&case_view.m[0][0];
         CharacterBinding* target=nullptr;auto* b=character_active(actor,chain,&target);
@@ -1996,8 +2013,9 @@ HOOK_DEFINE_TRAMPOLINE(CharacterDraw) {
 
 re4::CharacterTexturePins character_texture_pins(){
     re4::CharacterTexturePins pins;
-    if(character_teardown.load(std::memory_order_acquire))return pins;
+    if(character_destroying_textures.load(std::memory_order_acquire))return pins;
     for(auto& b:character_banks)if(b.pinned.load(std::memory_order_acquire))pins.ids[pins.count++]=b.pack.load(std::memory_order_relaxed);
+    fps_texture_pins(pins);
     return pins;
 }
 re4::CharacterTextureTables character_texture_tables(){
@@ -2024,6 +2042,7 @@ bool character_texture_policy(void* context,re4::CharacterTextureRequest request
     const auto plan=re4::plan_character_textures(tables,pins,request);
     if(plan.action==re4::CharacterTextureAction::Native)return false;
     if(plan.action==re4::CharacterTextureAction::RetireRenderer){
+        fps_texture_fault();
         // Unsupported native table state: hold protected resources, stop future
         // substitutions and let an actual frame-end fence retire them. Never
         // reinterpret a policy failure as permission to destroy live buffers.
@@ -2038,9 +2057,12 @@ bool character_texture_policy(void* context,re4::CharacterTextureRequest request
     re4::CharacterTextureCallbacks callbacks{context,
         +[](void* ctx,unsigned id){CharacterTextureFree::Orig(ctx,id);},
         +[](void* ctx){auto* gpu=character_graphics_context(ctx);if(gpu&&character_native.reset_cache)character_native.reset_cache(gpu);},character_texture_cleanup};
-    if(!re4::apply_character_texture_plan(plan,tables,callbacks))for(auto& b:character_banks){
+    if(!re4::apply_character_texture_plan(plan,tables,callbacks)){
+        fps_texture_fault();
+        for(auto& b:character_banks){
         b.fault.store(unsigned(re4::CharacterAppearanceError::RendererChanged),std::memory_order_release);
         character_appearance_request_retirement(b);
+    }
     }
     return true;
 }
@@ -2068,13 +2090,13 @@ void character_appearance_join_loads(){
             ||info!=main_base+0x11849E0+i*0x60||!character_read(info+0x40,entry)
             ||!character_read(request+8,buffer)||!character_read(request+0x18,callback)
             ||(callback!=main_base+0x24E300&&callback!=main_base+0x24DCE0))continue;
-        bool owned=false;
-        for(auto& b:character_banks)if(b.pinned.load(std::memory_order_acquire)){
-            const auto pack=b.pack.load(std::memory_order_relaxed);
-            for(unsigned j=0;j<64;++j)if(entry==main_base+0x11829B0+j*16
-                &&character_value<unsigned>(reinterpret_cast<void*>(entry),8)==pack
-                &&character_value<std::uintptr_t>(reinterpret_cast<void*>(entry),0)==buffer)owned=true;
-        }
+        re4::CharacterTexturePins pins;
+        for(auto& b:character_banks)if(b.pinned.load(std::memory_order_acquire))pins.ids[pins.count++]=b.pack.load(std::memory_order_relaxed);
+        fps_texture_pins(pins);
+        const auto table=main_base+0x11829B0;
+        const bool owned=entry>=table&&entry-table<64*16&&(entry-table)%16==0
+            &&character_value<std::uintptr_t>(reinterpret_cast<void*>(entry),0)==buffer
+            &&re4::character_texture_detail::pinned(pins,character_value<unsigned>(reinterpret_cast<void*>(entry),8));
         if(!owned||!character_read(main_base+0x11852A0+i*8,thread)||!thread||!character_read(thread+0x18,sdk)||!sdk)continue;
         // 6546A0 is nn::os::WaitThread, not the native wrapper destructor.
         // Its SDK object is collected only by the paused game producer280720.
@@ -2086,15 +2108,22 @@ HOOK_DEFINE_TRAMPOLINE(CharacterRendererDestroy) {
         character_teardown.store(true,std::memory_order_release);
         character_renderer_ready.store(false,std::memory_order_release);
         character_renderer_generation.fetch_add(1,std::memory_order_acq_rel);
+        fps_begin_teardown();
         for(auto& b:character_banks)character_appearance_retire(b);
-        bool owns=false;for(auto& b:character_banks)owns|=b.pinned.load(std::memory_order_acquire);
+        re4::CharacterTexturePins fps_pins;
+        fps_texture_pins(fps_pins);
+        bool owns=fps_pins.count!=0;for(auto& b:character_banks)owns|=b.pinned.load(std::memory_order_acquire);
         if(owns&&character_native.flush){
             // First flush swaps the existing producer list. The second flush's
             // FIRST wait (11841F8) acknowledges that whole list's execution.
             character_native.flush();character_native.flush();
         }
         if(owns)character_appearance_join_loads();
+        // During both flushes queued free/group/sweep commands still need the
+        // exact registry IDs for rendering and for the pending IO joins.
+        character_destroying_textures.store(true,std::memory_order_release);
         Orig(); // Native GPUFinish, then worker stop, then full texture destruction.
+        fps_renderer_stopped();
         for(auto& b:character_banks)if(b.phase.load(std::memory_order_acquire)==CharacterPhase::Retiring){
             b.load_result.store(0,std::memory_order_release);
             character_appearance_ack(b.ack,b.token.load(std::memory_order_acquire));
@@ -2103,6 +2132,7 @@ HOOK_DEFINE_TRAMPOLINE(CharacterRendererDestroy) {
                 character_appearance_ack(b.menu.slot_ack[slot],b.menu.slot_token[slot].load(std::memory_order_acquire));
             }
         }
+        character_destroying_textures.store(false,std::memory_order_release);
         character_teardown.store(false,std::memory_order_release);
     }
 };
