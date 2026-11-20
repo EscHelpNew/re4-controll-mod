@@ -93,11 +93,29 @@ void malformed(){
   CHECK("malformed native mesh accepted",!viewmodel_arm_mesh_build(in,out.buffers(),r));unchanged(r);CHECK("malformed mesh partially wrote outputs",!std::memcmp(&out,&before,sizeof(out)));
  }
 }
+void full_weapon_geometry(){
+ MeshFixture f;auto in=f.source();in.bone_count=4;
+ f.bones[2*16+1]=0;f.bones[3*16+1]=0;
+ for(auto& w:f.weights)for(unsigned i=0;i<w.links;++i)w.bone[i]=std::uint8_t(i?2:1);
+ MeshOutput out;ViewmodelMeshResult result;
+ CHECK("full four-bone gun geometry rejected",viewmodel_mesh_build(in,out.buffers(),result));
+ CHECK("full gun was incorrectly arm filtered",result.vertex_count==18&&result.material_count==4&&result.material_bytes==256);
+ const std::uint16_t want[]{0,1,2,3,4,5,5,4,6,7,8,9,7,9,10,11,12,13};
+ for(unsigned i=0;i<18;++i)CHECK("full gun primitive attributes reordered incorrectly",out.source_vertices[i]==want[i]);
+ ViewmodelMeshResult plan;CHECK("full sizing differs",viewmodel_mesh_requirements(in,plan)&&plan.vertex_count==18);
+ auto r=sentinel();const auto before=out;
+ CHECK("arm extraction incorrectly accepts a four-bone gun as body",!viewmodel_arm_mesh_build(in,out.buffers(),r));unchanged(r);
+ CHECK("arm rejection modified gun buffer",!std::memcmp(&out,&before,sizeof(out)));
+ f.bones[1]=0;r=sentinel();
+ CHECK("full weapon accepted a self-parented root",!viewmodel_mesh_build(in,out.buffers(),r));unchanged(r);f.bones[1]=255;
+ in.bone_count=1;for(auto& w:f.weights)for(unsigned i=0;i<w.links;++i)w.bone[i]=0;
+ CHECK("weighted one-bone geometry rejected",viewmodel_mesh_build(in,out.buffers(),result)&&result.vertex_count==18);
+}
 void overlaps(){
  MeshFixture f;auto in=f.source();MeshOutput out;const auto before=out;auto buffers=out.buffers();buffers.uv=reinterpret_cast<ViewmodelUv*>(out.positions.data());auto r=sentinel();
  CHECK("overlapping owned arrays accepted",!viewmodel_arm_mesh_build(in,buffers,r));unchanged(r);CHECK("overlap partially wrote output",!std::memcmp(&out,&before,sizeof(out)));
  buffers=out.buffers();buffers.positions=f.positions.data();const auto native=f;
  CHECK("output overwrites source vertices",!viewmodel_arm_mesh_build(in,buffers,r));CHECK("native bytes changed on alias failure",!std::memcmp(&f,&native,sizeof(f)));
 }
-int main(){original_payload_and_winding();anatomy();no_color_and_capacity();malformed();overlaps();std::puts("native arm-subset mesh: all cases passed");}
+int main(){original_payload_and_winding();anatomy();no_color_and_capacity();malformed();full_weapon_geometry();overlaps();std::puts("native arm-subset mesh: all cases passed");}
 #endif

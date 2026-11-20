@@ -24,8 +24,8 @@ namespace viewmodel_mesh_detail {
 constexpr unsigned maximum_vertices=65535,maximum_materials=255;constexpr std::size_t maximum_material_bytes=4*1024*1024;
 struct Plan {std::array<bool,character_bone_limit> arm{};std::array<unsigned,maximum_materials> counts{};ViewmodelMeshResult result{};};
 inline bool has(CharacterBytes span,std::size_t bytes){return span.data&&bytes<=span.size&&reinterpret_cast<std::uintptr_t>(span.data)<=std::numeric_limits<std::uintptr_t>::max()-bytes;}
-inline bool attributes(const ViewmodelMeshInput& in,Plan& plan){
- if(in.bone_count<26||in.bone_count>character_bone_limit||!in.weight_count||in.weight_count>maximum_vertices
+inline bool attributes(const ViewmodelMeshInput& in,Plan& plan,bool arms){
+ if(in.bone_count<(arms?26u:1u)||in.bone_count>character_bone_limit||!in.weight_count||in.weight_count>maximum_vertices
   ||!in.vertex_count||in.vertex_count>maximum_vertices||in.normal_count!=in.vertex_count
   ||!in.material_count||in.material_count>maximum_materials||in.materials.size>maximum_material_bytes
   ||!has(in.bones,std::size_t(in.bone_count)*16)||!has(in.weights,std::size_t(in.weight_count)*8)
@@ -37,7 +37,7 @@ inline bool attributes(const ViewmodelMeshInput& in,Plan& plan){
  for(unsigned i=0;i<in.bone_count;++i){
   std::uint8_t id=0,parent=0;ViewVec3 point;
   if(!character_read(in.bones,i*16,id)||!character_read(in.bones,i*16+1,parent)||!character_read(in.bones,i*16+4,point)
-   ||id!=i||!view_finite(point)||(i<26&&parent!=character_core_parents[i])||(i&&parent>=i))return false;
+   ||id!=i||!view_finite(point)||(!i&&parent!=255)||(arms&&i<26&&parent!=character_core_parents[i])||(i&&parent>=i))return false;
   plan.arm[i]=i==7||i==13||(i&&plan.arm[parent]);
  }
  for(unsigned i=0;i<in.weight_count;++i){
@@ -95,10 +95,10 @@ template<class Visitor>inline bool walk(const ViewmodelMeshInput& in,Visitor vis
  }
  return cursor==in.vertex_count;
 }
-inline bool analyze(const ViewmodelMeshInput& in,Plan& plan){
- if(!attributes(in,plan))return false;
+inline bool analyze(const ViewmodelMeshInput& in,Plan& plan,bool arms=true){
+ if(!attributes(in,plan,arms))return false;
  const bool valid=walk(in,[&](unsigned material,std::size_t,unsigned a,unsigned b,unsigned c){
-  if(arm_vertex(in,plan,a)&&arm_vertex(in,plan,b)&&arm_vertex(in,plan,c)){
+  if(!arms||(arm_vertex(in,plan,a)&&arm_vertex(in,plan,b)&&arm_vertex(in,plan,c))){
    if(plan.result.vertex_count>maximum_vertices-3)return false;
    plan.counts[material]+=3;plan.result.vertex_count+=3;
   }
@@ -135,12 +135,13 @@ inline bool viewmodel_arm_mesh_requirements(const ViewmodelMeshInput& input,View
 }
 // Input spans must remain immutable for this call. Validate the complete source
 // and all destination ranges first; malformed/capacity/alias failure writes none.
-inline bool viewmodel_arm_mesh_build(const ViewmodelMeshInput& input,const ViewmodelMeshBuffers& buffers,ViewmodelMeshResult& out){
+namespace viewmodel_mesh_detail {
+inline bool build(const ViewmodelMeshInput& input,const ViewmodelMeshBuffers& buffers,ViewmodelMeshResult& out,bool arms){
  using namespace viewmodel_mesh_detail;Plan plan;
- if(!analyze(input,plan)||!viewmodel_mesh_detail::buffers(input,buffers,plan))return false;
+ if(!analyze(input,plan,arms)||!viewmodel_mesh_detail::buffers(input,buffers,plan))return false;
  unsigned vertex=0,material_index=0,previous=maximum_materials;
  const bool built=walk(input,[&](unsigned material,std::size_t offset,unsigned a,unsigned b,unsigned c){
-  if(!arm_vertex(input,plan,a)||!arm_vertex(input,plan,b)||!arm_vertex(input,plan,c))return true;
+  if(arms&&(!arm_vertex(input,plan,a)||!arm_vertex(input,plan,b)||!arm_vertex(input,plan,c)))return true;
   if(previous!=material){
    auto* target=buffers.materials+material_index++*64;std::memset(target,0,64);std::memcpy(target,input.materials.data+offset,24);
    store(target,24,std::uint32_t(32));store(target,28,std::uint32_t(plan.counts[material]/3));store(target,32,std::uint32_t(1));
@@ -156,5 +157,18 @@ inline bool viewmodel_arm_mesh_build(const ViewmodelMeshInput& input,const Viewm
  });
  if(!built)return false;
  out=plan.result;return true;
+}
+}
+inline bool viewmodel_arm_mesh_build(const ViewmodelMeshInput& input,const ViewmodelMeshBuffers& buffers,ViewmodelMeshResult& out){
+ return viewmodel_mesh_detail::build(input,buffers,out,true);
+}
+// Full standard weighted geometry is used for the current weapon; no arm
+// ancestry or26-bone body assumption applies. Rigid normalization stays with
+// the adapter's separately qualified source-part path.
+inline bool viewmodel_mesh_requirements(const ViewmodelMeshInput& input,ViewmodelMeshResult& out){
+ viewmodel_mesh_detail::Plan plan;if(!viewmodel_mesh_detail::analyze(input,plan,false))return false;out=plan.result;return true;
+}
+inline bool viewmodel_mesh_build(const ViewmodelMeshInput& input,const ViewmodelMeshBuffers& buffers,ViewmodelMeshResult& out){
+ return viewmodel_mesh_detail::build(input,buffers,out,false);
 }
 }
