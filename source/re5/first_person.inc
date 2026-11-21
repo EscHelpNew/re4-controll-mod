@@ -181,7 +181,7 @@ bool camera(Address command,Camera& c, fps_probe::Core trace={}){
  Address payload=0;
  if(!trace.get(command,0x19f0,payload))return trace.reject();
  payload&=~Address(15);
- return trace.check(trace.get(payload,0x70,c.view)&&trace.get(payload,0xb0,c.projection)&&trace.get(payload,0x5c,c.distance)
+ return trace.check(trace.get(payload,0x70,c.view)&&trace.get(payload,0xf0,c.projection)&&trace.get(payload,0x5c,c.distance)
   &&std::isfinite(c.distance)&&trace.get(command,0x144,c.rect)&&c.rect.right>c.rect.left&&c.rect.bottom>c.rect.top&&c.rect.right<=16384&&c.rect.bottom<=16384);
 }
 void set_cursor(Address command,Address start,Address end){const Address range[]{start,end};std::memcpy(reinterpret_cast<void*>(command+0x28),range,sizeof(range));}
@@ -389,7 +389,29 @@ bool view(const Camera& camera,const Matrix& displayed,const Bore& source,float 
  if(!re4::viewmodel_matrix(reference,optical,2*std::atan(tangent),aspect,depth,aim,delta))return trace.reject();
  result={};
  for(unsigned k=0;k<4;++k)for(unsigned j=0;j<3;++j)result.m[k][j]=delta.m[j][k]*(j==2?-1.f:1.f);
- result.m[3][3]=1;return trace.check(affine(result));
+ result.m[3][3]=1;
+ const float lens_x=camera.projection.m[2][0]/camera.projection.m[0][0];
+ const float lens_y=camera.projection.m[2][1]/camera.projection.m[1][1];
+ if(lens_x!=0||lens_y!=0){
+  // The native clip-space translation moves the principal point. Keep the
+  // authored anchor at its requested pixel and point the bore along the ray
+  // through viewport center. A rigid rotation preserves recoil and FX.
+  Vec lens_forward{lens_x,lens_y,-1},lens_right{1,0,lens_x};
+  if(!unit(lens_forward)||!unit(lens_right))return trace.reject();
+  const Vec lens_up=cross(lens_right,lens_forward);
+  Matrix correction{};double pivot[3]{};
+  for(unsigned i=0;i<3;++i){
+   correction.m[0][i]=lens_right[i];correction.m[1][i]=lens_up[i];correction.m[2][i]=-lens_forward[i];
+   pivot[i]=result.m[3][i];for(unsigned j=0;j<3;++j)pivot[i]+=double(anchor[j])*result.m[j][i];
+  }
+  const Vec shift{depth*lens_x,depth*lens_y,0};
+  for(unsigned i=0;i<3;++i){
+   double translation=pivot[i]+shift[i];for(unsigned j=0;j<3;++j)translation-=pivot[j]*correction.m[j][i];
+   correction.m[3][i]=float(translation);
+  }
+  correction.m[3][3]=1;result=product(result,correction);
+ }
+ return trace.check(affine(result));
 }
 struct Slot {
  std::atomic<std::uint64_t> thread{0};Pass pass{};unsigned nested=0;

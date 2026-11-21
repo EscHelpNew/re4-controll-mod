@@ -15,6 +15,15 @@ struct Storage {
  ~Storage(){game_test::memory_maps.resize(saved_maps);}
 };
 inline M identity(){M m{};for(unsigned i=0;i<4;++i)m.m[i][i]=1;return m;}
+// Native CBViewProjection reflects fView at 0x70, fViewI at 0xb0 and fProj at 0xf0.
+inline void write_camera_matrices(A payload,const M& view,const M& projection){
+ M inverse=identity();
+ for(unsigned i=0;i<3;++i){
+  for(unsigned j=0;j<3;++j)inverse.m[i][j]=view.m[j][i];
+  for(unsigned j=0;j<3;++j)inverse.m[3][i]-=view.m[3][j]*view.m[i][j];
+ }
+ put(payload,0x70,view);put(payload,0xb0,inverse);put(payload,0xf0,projection);
+}
 inline A item=0,ring=0,arena=0,command=0,body=0,weapon=0,body_model=0,gun_model=0;
 inline A source_vertices=0,source_indices=0,ring_object=0;
 inline unsigned used=0,index_used=0,sets=0,draws=0,prepares=0,scopes=0;inline bool deny_indices=false;
@@ -36,7 +45,7 @@ inline void setview(A cmd,const M* v,const M* p,const re5::Viewport* rect,float 
  const auto cursor=get<A>(cmd,0x28),end=get<A>(cmd,0x30);
  assert(cursor%256==0&&end-cursor>=768);put(cmd,0x28,cursor+768);
  put(cmd,0x1a20,cursor);put(cmd,0x19f0,fail_camera?A(0):cursor+256);
- put(cursor+256,0x70,*v);put(cursor+256,0xb0,*p);put(cursor+256,0x5c,d);
+ write_camera_matrices(cursor+256,*v,*p);put(cursor+256,0x5c,d);
 }
 inline void draw(A model,A cmd,A rmodel,A materials,const float* bounds,unsigned mask,unsigned state){
  assert(scopes==2&&cmd==command&&materials==get<A>(model,0x128)&&mask==63&&state==0x243&&bounds[3]==0);
@@ -141,7 +150,7 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  put(command,0x60df8,1u);const auto tag=(std::uint64_t(1)<<48)|(std::uint64_t(player)<<32);put(command,0x210,tag);
  current_rect=player?re5::Viewport{0,360,1280,720}:re5::Viewport{0,0,1280,360};put(command,0x144,current_rect);
  saved_projection={};saved_projection.m[0][0]=.5f;saved_projection.m[1][1]=2;saved_projection.m[2][2]=-1.001f;saved_projection.m[2][3]=-1;saved_projection.m[3][2]=-1;
- current_distance=2000;put(payload,0xb0,saved_projection);put(payload,0x5c,current_distance);
+ current_distance=2000;put(payload,0x5c,current_distance);
  arena=storage.make(0x200000);ring_object=buffer(0x1cc4420,0x40000);ring=get<A>(ring_object,0x20);put(renderer,0x106f670,ring);
  for(unsigned i=0;i<3;++i){put(renderer,0x106f650+8*i,ring_object);put(renderer,0x6f5f8+8*i,arena);}
  put(renderer,0x6f614,0x200000u);put(renderer,0x106f67c,0x20000u);
@@ -177,7 +186,7 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   auto eye=get<Vec>(camera,0x60),f=unit(sub(get<Vec>(camera,0x80),eye)),r=unit(cross(f,{0,1,0})),u=cross(r,f);
   current_view=identity();for(unsigned i=0;i<3;++i){current_view.m[i][0]=r[i];current_view.m[i][1]=u[i];current_view.m[i][2]=-f[i];}
   for(unsigned k=0;k<3;++k){current_view.m[3][k]=0;for(unsigned i=0;i<3;++i)current_view.m[3][k]-=eye[i]*current_view.m[i][k];}
-  put(payload,0x70,current_view);put(renderer,0x67934,get<unsigned>(renderer,0x67934)+1);
+  write_camera_matrices(payload,current_view,saved_projection);put(renderer,0x67934,get<unsigned>(renderer,0x67934)+1);
  };
  auto native_handoff=[&](unsigned action){
   sample(action);assert((get<Vec>(camera,0x60)==Vec{0,170,50})&&(get<Vec>(camera,0x80)==Vec{0,170,-500}));
@@ -441,6 +450,14 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   auto corner=[&]{return std::fabs(points.back().x-1024.f)<.03f&&std::fabs(points.back().y-(current_rect.top+306.f))<.03f;};
   for(const auto headings:{std::array<float,2>{0,0},std::array<float,2>{.31f,-.18f}}){
    actor_heading=headings[0];const float yaw=headings[1];const auto flat=direction(actor_heading,0);
+   // Native scene setup postmultiplies P by a clip-space translation using
+   // 2*pixelOffset/viewportExtent. The optical ray follows that native shift.
+   const float offset_x=actor_heading?(player?-3.f:3.f):0.f,offset_y=actor_heading?(player?2.f:-2.f):0.f;
+   saved_projection.m[2][0]=-2*offset_x/(current_rect.right-current_rect.left);
+   saved_projection.m[2][1]=-2*offset_y/(current_rect.bottom-current_rect.top);
+   auto native_centered=[&](const re5::ScreenPoint& point){
+    return std::fabs(point.x-optical_center[0]-offset_x)<.03f&&std::fabs(point.y-optical_center[1]+offset_y)<.03f;
+   };
    for(const float pitch:{0.f,.261799388f,-.261799388f}){
     look_direction=direction(yaw,pitch);const auto muzzle=along(pivot,look_direction,34);ray_origin=muzzle;hit=along(muzzle,look_direction,750);
     pose(actor_heading,0,along(pivot,flat,34));sample(0x1f);scene(true);scene(false);assert(corner());
@@ -455,7 +472,7 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
     const Vec captured{shot.endpoint[0],shot.endpoint[1],shot.endpoint[2]};
     assert(shot.valid&&shot.input_frame==player_runtime[player].frame.frame&&captured==hit);
     const auto actual=screen(displayed,captured),front=screen(weapon_view,hit);
-    assert(centered(actual)&&centered(front)&&centered(points.back()));
+    assert(native_centered(actual)&&centered(front)&&centered(points.back()));
     const auto before_dot=gui_quads;hud();assert(gui_quads==before_dot+1);
     const auto dot=get<M>(polygon,0x10);
     assert(std::fabs(dot.m[3][0]+dot_width*.5f-actual.x)<.03f
@@ -466,12 +483,13 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
     }
     const float recoil_pitch=pitch+.08f;pose(yaw,recoil_pitch,muzzle);sample(0x1e);scene(true);scene(false);
     const auto recoiled=screen(queued.back().camera,along(muzzle,direction(yaw,recoil_pitch),750));
-    assert(centered(points.back())&&std::fabs(recoiled.y-actual.y)>12.f&&centered(screen(displayed,hit)));
+    assert(centered(points.back())&&std::fabs(recoiled.y-actual.y)>12.f&&native_centered(screen(displayed,hit)));
     const auto right=unit(cross(look_direction,{0,1,0}));pose(yaw,pitch,along(muzzle,right,3));sample(0x1e);scene(true);scene(false);
-    assert(std::fabs(points.back().x-640.f)>8.f&&centered(screen(displayed,hit)));
+    assert(std::fabs(points.back().x-640.f)>8.f&&native_centered(screen(displayed,hit)));
     pose(actor_heading,0,along(pivot,flat,34));sample(0x1f);scene(true);scene(false);assert(corner());
    }
   }
+  saved_projection.m[2][0]=saved_projection.m[2][1]=0;
   // Native arm motion raises and releases over several frames at a sustained
   // upward look angle. The first transition frame at either end stays near
   // the preceding pose, with the complete travel visible before it settles.

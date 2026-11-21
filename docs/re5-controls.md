@@ -1,4 +1,4 @@
-# Resident Evil 5 controls — 0.28.36 material candidate
+# Resident Evil 5 controls — 0.28.37 projection candidate
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
@@ -12,6 +12,21 @@ brings the camera closer while the visible character remains unstable. The
 requested eye-level view with separate arms/weapon is not working in that
 test. Runtime admission and rendering are under investigation; host results
 do not establish successful console presentation.
+
+Version 0.28.37 corrects a native camera field mismatch. The 0.28.36
+capture now passes model and material preparation, then stops at the
+perspective check. The adapter read the inverse view at payload `B0`
+as a projection. Both original setters, their getters and the shader
+reflection independently place the unchanged native projection at `F0`.
+The camera block is 108 words; input view is at `70`, inverse view at
+`B0`, projection at `F0` and inverse projection at `130`. The update
+keeps the native projection and finite/perspective checks. A rigid
+presentation adjustment accounts for the actual lens offsets; the HUD
+still projects the native hit, which can be offset by parallax or lens
+shift. The full
+module and matching overlay use proof counts 5968 (core) and 10877
+(full); older FPS counts remain rejected. Hardware visuals remain
+unverified.
 
 Version0.28.36 corrects the next captured failure: standard RE5 materials can
 have no optional effect directory and four disabled optional technique slots
@@ -79,7 +94,7 @@ main and translation are preserved; the installer does not replace game archives
    with **L/R**, then **Install / update mod**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check candidate version **0.28.36**.
+   update to unload any cached older copy. Check candidate version **0.28.37**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

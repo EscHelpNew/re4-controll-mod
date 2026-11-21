@@ -13,9 +13,9 @@ the default language. Release filenames remain `re4-controls.*`.
 The current release is **[0.28.32](docs/releases/v0.28.32.md)** (2026-11-19),
 including changes since public 0.28.27.
 
-Local **0.28.36** corrects the material check that blocked first-person rendering
-in the 0.28.35 RE5 console capture. Actual first-person visuals still need console
-verification; the separate RE4 defect remains open. See the
+Local **0.28.37** corrects the camera-field mismatch that blocked first-person
+rendering in the 0.28.36 RE5 console capture. Actual first-person visuals still
+need console verification; the separate RE4 defect remains open. See the
 [candidate guide](docs/re5-controls.md#first-person-candidate).
 
 ## Added

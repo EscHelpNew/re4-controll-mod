@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.28.37 (local RE5 projection candidate)
+
+### Fixed
+
+- Read the native RE5 projection field instead of the inverse view matrix. The mistaken field caused every captured first-person render in 0.28.36 to stop at the perspective check.
+- Use camera fixtures with distinct native view, inverse-view and projection fields, verified against both original setters and reflected shader metadata.
+- Keep centered aiming and the resting/reload corner under native lens offsets, using a rigid presentation correction while preserving the world projection and actual hit marker.
+
+Actual first-person visuals still require console verification; the separate RE4 defect remains open.
+
 ## 0.28.36 (local RE5 material candidate)
 
 ### Fixed

@@ -251,3 +251,21 @@ version36 readers are synchronized; previous FPS counts remain rejected.
 
 Physical first-person rendering, composition and the separate RE4 defect remain
 open. Do not mark Task5 hardware acceptance complete from these software checks.
+
+
+### RE5 native projection field, local 0.28.37
+
+The 0.28.36 console capture has 143 render rejections at the perspective
+check after accepted camera sampling and successful model/material checks.
+The adapter incorrectly read inverse view at camera payload B0 as projection.
+The independent native setters copy input view to70 and input projection
+toF0; getters and the reflected 108-word CBViewProjection fields confirm
+these identities on both original executable profiles. The old B0-based
+fixture repeated the incorrect ABI interpretation and could not catch it.
+
+The new fixture must use distinct view/inverse-view/projection values and
+exercise the actual native projection through the scene and HUD. Profile
+qualification adds the64 missing scalar copy instructions per image to its
+21 already guarded direct dependencies; core/full counts become5968/10877
+and mandatory3145 is unchanged. Original compiled identity replays pass
+for both images. Physical first-person rendering and RE4 remain open.
