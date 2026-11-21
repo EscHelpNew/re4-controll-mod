@@ -2,6 +2,7 @@
 #include <tesla.hpp>
 #include <sys/stat.h>
 #include "game_link.hpp"
+#include "re4/module_version.hpp"
 #include "live_debug.hpp"
 #include "storage.hpp"
 #include "re5/profiles.hpp"
@@ -24,6 +25,15 @@ void send_saved(){
  link.language=settings.language;
  note=link.apply(settings)?link.message:std::string(tr("Saved for next launch. ","Сохранено для следующего запуска. "))+link.message;
 }
+const char* mount_error() { return tr("Could not mount SD card", "Не удалось подключить SD"); }
+void connect_saved_settings(){
+ link.language=settings.language;
+ const bool connected=link.connect();
+ if(!re5_overlay_storage::ready())note=mount_error();
+ else if(!settings_persisted)note=load_error();
+ else if(connected)send_saved();
+ else note=link.message;
+}
 bool change(const re5::Settings& candidate,re4::ProfileDomain domain=re4::ProfileDomain::Controls,bool edited=true){
  if(!re5_overlay_storage::ready()||!(edited?re5::save_edited_settings(re5_overlay_storage::settings_path,candidate,domain,selected_player)
     :re5::save_settings_file(re5_overlay_storage::settings_path,candidate))){
@@ -45,7 +55,13 @@ class DescriptionFrame:public tsl::elm::OverlayFrame{
  bool preview_=false,graphics_preview_=false;
  graphics_preview::Topic graphics_topic_=graphics_preview::Topic::Filtering;
  int graphics_x_=64;
+ std::string context_subtitle_;
 public:
+ void setSubtitle(const std::string& value){
+  context_subtitle_=value==re4::kVersion?"":value;
+  OverlayFrame::setSubtitle(value);
+ }
+
  DescriptionFrame():OverlayFrame(tr("RE5 Controls","Управление RE5"),""){}
  void set_help(const char* text){
   description_=text;
@@ -60,6 +76,9 @@ public:
   if(m_contentElement){m_contentElement->setBoundaries(x+35,y+125,width-85,height-198-(graphics_preview_?325:preview_?268:110));m_contentElement->invalidate();}
  }
  void draw(tsl::gfx::Renderer* renderer)override{
+  auto caption=re4::module_versions_caption(link.current_module_version(),settings.language==re4::Language::Russian);
+  if(!context_subtitle_.empty())caption+="\n"+context_subtitle_;
+  OverlayFrame::setSubtitle(caption);
   OverlayFrame::draw(renderer);
   renderer->drawRect(20,help_y_-21,tsl::cfg::FramebufferWidth-40,1,a(0xF999));
   renderer->drawString(description_.c_str(),false,20,help_y_,16,a(tsl::style::color::ColorDescription));
@@ -327,9 +346,7 @@ public:
     if(i==0){selected_player^=1;note.clear();}
     if(i==1){note.clear();tsl::changeTo<ControlsGui>();}
     if(i==2){note.clear();tsl::changeTo<GraphicsGui>();}
-    if(i==3){if(!re5_overlay_storage::ready())note=tr("Could not mount SD card","Не удалось подключить SD");
-     else if(!settings_persisted)note=load_error();
-     else{link.language=settings.language;if(link.connect())send_saved();else note=link.message;}}
+    if(i==3)connect_saved_settings();
     if(i==4){auto candidate=settings;candidate.language=settings.language==re4::Language::English?re4::Language::Russian:re4::Language::English;change(candidate,re4::ProfileDomain::Controls,false);}
     if(i==5){re5_overlay_debug::set_enabled(!re5_overlay_debug::enabled());note.clear();}
     update();return true;
@@ -376,8 +393,7 @@ public:
   settings={};settings_persisted=false;selected_player=0;note.clear();const bool mounted=re5_overlay_storage::mount();
   if(mounted){mkdir("r5ovl:/config",0777);mkdir("r5ovl:/config/re4-controls",0777);settings_persisted=re5::load_settings_file(re5_overlay_storage::settings_path,settings);}
   link.language=settings.language;link.initialize();re5_overlay_debug::share_link(&link);
-  if(mounted){if(!settings_persisted)note=load_error();else if(link.connect())send_saved();else note=link.message;}
-  else note=tr("Could not mount SD card","Не удалось подключить SD");
+  connect_saved_settings();
  }
  void exitServices()override{re5_overlay_debug::stop();re5_overlay_debug::share_link(nullptr);link.close();re5_overlay_storage::close();}
  std::unique_ptr<tsl::Gui> loadInitialGui()override{return initially<MainGui>();}

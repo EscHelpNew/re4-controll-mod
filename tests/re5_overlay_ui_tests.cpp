@@ -8,6 +8,8 @@
 #define assert(c) do{if(!(c)){std::fprintf(stderr,"RE5 UI line %d: %s\n",__LINE__,#c);std::exit(1);}}while(false)
 namespace {
 bool mounted=true,save_ok=true,online=true,loaded=false,send_ok=true;
+bool corrupt_saved=false;
+unsigned version_connects=0;
 unsigned saves=0,sends=0,closes=0,profile_calls=0,profile_player=99,edited_saves=0;
 re4::ProfileDomain profile_domain=re4::ProfileDomain::Graphics;
 re5::Settings persisted,sent;
@@ -161,14 +163,14 @@ void startup(){
 namespace re5_overlay_storage{bool ready(){return mounted;}bool mount(){return mounted;}void close(){++closes;events.push_back("storage-close");}}
 namespace re5{
 bool save_settings_file(const char* p,const Settings& s){assert(std::string(p)==re5_overlay_storage::settings_path);++saves;events.push_back("save");if(save_ok)persisted=s;return save_ok;}
-bool load_settings_file(const char*,Settings& s){if(loaded)s=persisted;return loaded;}
+bool load_settings_file(const char*,Settings& s){if(loaded&&!corrupt_saved)s=persisted;return loaded&&!corrupt_saved;}
 bool save_edited_settings(const char* p,const Settings& s,re4::ProfileDomain,unsigned){++edited_saves;return save_settings_file(p,s);}
 re4::ProfileResult switch_profile(const char* path,Settings&,re4::ProfileDomain domain,re4::ProfileKind,unsigned player){assert(std::string(path)==re5_overlay_storage::settings_path);++profile_calls;profile_player=player;profile_domain=domain;return re4::ProfileResult::MissingCustom;}
 re4::ProfileKind profile_kind(const Settings&,re4::ProfileDomain,unsigned){return re4::ProfileKind::Default;}
 }
 namespace re4{bool load_settings_file(const char*,Settings&){std::abort();}bool save_settings_file(const char*,const Settings&){std::abort();}}
-void Re5GameLink::initialize(){ui_link_initialized=true;}void Re5GameLink::close(){assert(!monitor_owner&&!monitor_enabled);ui_link_initialized=false;events.push_back("link-close");}
-bool Re5GameLink::connect(){message=online?"Connected":"Start RE5";return online;}
+void Re5GameLink::initialize(){module_version.clear();ui_link_initialized=true;}void Re5GameLink::close(){assert(!monitor_owner&&!monitor_enabled);ui_link_initialized=false;module_version.clear();events.push_back("link-close");}
+bool Re5GameLink::connect(){++version_connects;module_version=online?"0.27.9":"";message=online?"Connected":"Start RE5";return online;}
 bool Re5GameLink::apply(const re5::Settings& s){++sends;sent=s;events.push_back("apply");message=online&&send_ok?"Settings sent to RE5":"Could not send settings";return online&&send_ok;}
 namespace re5_overlay_debug {
 void share_link(const Re5GameLink* owner){assert(!monitor_enabled);if(owner)assert(ui_link_initialized&&owner==&link);monitor_owner=owner;events.push_back(owner?"monitor-share":"monitor-unshare");}
@@ -178,4 +180,53 @@ bool enabled(){return monitor_enabled;}
 State state(){return !monitor_enabled?State::Off:monitor_fail?State::Failed:State::Listening;}
 std::uint16_t port(){return state()==State::Listening?28774:0;}
 }
-int main(){monitor_opt_in_and_lifecycle();events_and_players();mapping_toggles_and_failures();reset_keeps_custom_snapshot();descriptions_and_profile_route();graphics_and_preview();startup();startup_persistence_status();std::puts("RE5 overlay events: player isolation, transactional saves, offline status, AA, gray previews and lifecycle PASS");}
+const std::string& Re5GameLink::current_module_version(){return module_version;}
+void loaded_module_version_display(){
+    settings={};DescriptionFrame version_frame;version_frame.layout(0,0,448,720);
+    version_frame.setSubtitle("SD save failed");link.module_version="0.27.9";
+    tsl::gfx::Renderer render;version_frame.draw(&render);
+    assert(version_frame.subtitle=="Overlay 0.28.38 / Mod 0.27.9\nSD save failed");
+    assert(version_frame.subtitle.find("SD save failed")!=std::string::npos);
+    link.module_version.clear();version_frame.draw(&render);
+    assert(version_frame.subtitle.find("Mod unknown")!=std::string::npos);
+    assert(version_frame.subtitle.find("0.27.9")==std::string::npos);
+    settings.language=re4::Language::Russian;version_frame.draw(&render);
+    assert(version_frame.subtitle=="Оверлей 0.28.38 / Версия мода неизвестна\nSD save failed");
+    for(auto language:{re4::Language::English,re4::Language::Russian}){
+        settings.language=language;link.module_version="0.27.9";
+        const auto expected=language==re4::Language::Russian?"Оверлей 0.28.38 / Мод 0.27.9":"Overlay 0.28.38 / Mod 0.27.9";
+        std::vector<std::unique_ptr<tsl::Gui>> pages;
+        pages.emplace_back(new MainGui());
+        pages.emplace_back(new GraphicsGui());
+        pages.emplace_back(new ControlsGui());
+        pages.emplace_back(new MappingGui());
+        pages.emplace_back(new MappingTargetsGui(0));
+        pages.emplace_back(new ControlsPageGui(re4::ControlGroup::Gyro));
+        for(auto& page:pages){
+            auto* frame=static_cast<tsl::elm::OverlayFrame*>(page->createUI());frame->layout(0,0,448,720);
+            tsl::gfx::Renderer rendered;frame->draw(&rendered);
+            assert(frame->subtitle.rfind(expected,0)==0);delete frame;
+        }
+    }
+    link.module_version.clear();settings={};
+}
+void version_discovery_without_saved_settings(){
+    for(unsigned mode=0;mode<3;++mode){
+        loaded=mode!=0;corrupt_saved=mode==1;mounted=mode!=2;online=true;send_ok=true;
+        ControlsOverlay overlay;tsl::Overlay& lifecycle=overlay;
+        const auto old_reads=version_connects,old_sends=sends,old_saves=saves;
+        lifecycle.initServices();
+        assert(version_connects==old_reads+1&&sends==old_sends&&saves==old_saves);
+        MainGui gui;auto* frame=static_cast<tsl::elm::OverlayFrame*>(gui.createUI());frame->layout(0,0,448,720);
+        tsl::gfx::Renderer rendered;frame->draw(&rendered);
+        assert(frame->subtitle.find("Overlay 0.28.38 / Mod 0.27.9")==0);
+        assert(note.find("SD")!=std::string::npos);
+        link.module_version.clear();auto* connect=find(frame,"Connect to RE5");assert(connect&&connect->click(HidNpadButton_A));
+        assert(version_connects==old_reads+2&&sends==old_sends&&saves==old_saves);
+        gui.update();frame->draw(&rendered);
+        assert(frame->subtitle.find("Overlay 0.28.38 / Mod 0.27.9")==0&&note.find("SD")!=std::string::npos);
+        delete frame;lifecycle.exitServices();
+    }
+    loaded=false;corrupt_saved=false;mounted=true;
+}
+int main(){loaded_module_version_display();monitor_opt_in_and_lifecycle();events_and_players();mapping_toggles_and_failures();reset_keeps_custom_snapshot();descriptions_and_profile_route();graphics_and_preview();startup();startup_persistence_status();version_discovery_without_saved_settings();std::puts("RE5 overlay events: player isolation, transactional saves, offline status, AA, gray previews and lifecycle PASS");}

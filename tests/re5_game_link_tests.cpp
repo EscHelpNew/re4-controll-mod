@@ -8,6 +8,7 @@
 namespace {
 constexpr u64 base=0x100000;
 std::array<u8,0x50000> memory{};
+bool version_process_race=false;
 u64 pid=42,title=re5::profile::title_id,mapping_count=1;
 unsigned attach_result=0,metadata_result=0,process_result=0,program_result=0,info_result=0,service_result=0;
 unsigned writes=0,reads=0,fail_write=0,metadata_calls=0,attach_calls=0,process_calls=0;
@@ -33,7 +34,7 @@ void install_proof(bool legacy){
     const u8 sdk[32]={0xB2,0x87,0x2A,0x7B,0xCC,0x58,0x99,0x69,0xFB,0x7A,0xFB,0x8E,0x37,0x24,0x14,0xE4,0xFA,0xC5,0xA7,0x50};
     std::memcpy(proof.data()+56,sdk,32);
     for(unsigned i=0;i<8;++i){proof[88+i]=u8(probe_base>>(8*i));proof[96+i]=u8(0x26ac000ULL>>(8*i));}
-    proof[104]=0x50;proof[105]=0x17; // 5968 guarded words, little-endian.
+    proof[104]=0xc4;proof[105]=0x17; // 6084 guarded words, little-endian.
     proof[108]=2; // Verified core FPS; optional effects are independently unavailable.
     std::memcpy(memory.data()+8+384,proof.data(),proof.size());
 }
@@ -113,6 +114,7 @@ void seed_actor_state(u64 actor=0x31000000,bool legacy=true){
 std::vector<std::size_t> sizes;
 re5::SharedControl snapshot(){re5::SharedControl c{};std::memcpy(&c,memory.data()+8,sizeof(c));return c;}
 void reset(){
+    version_process_race=false;
     camera_reads=camera_change=camera_title_change=camera_tear=camera_failure=0;mapping_size=memory.size();
     route_fields.clear();route_reads=route_fail=route_change=route_bytes=0;route_fail_address=route_change_address=route_title_address=0;
     runtime_reads=runtime_change=runtime_title_change=runtime_tear=runtime_failure=proof_mutation=0;write_addresses.clear();
@@ -184,6 +186,7 @@ Result test_dispatch(Service*,unsigned cmd,const void* in,std::size_t,void* out,
     }
     assert(r.address>=base&&r.address-base+r.size<=memory.size());auto* p=memory.data()+r.address-base;
     if(cmd==65102){++reads;
+        if(version_process_race&&r.address==base+8+6496){++pid;version_process_race=false;}
         if(r.address==base+8+camera_offset){
             ++camera_reads;if(camera_failure==camera_reads)return 0xCAFE;
             if(camera_change==camera_reads)++pid;
@@ -213,7 +216,52 @@ Result test_dispatch(Service*,unsigned cmd,const void* in,std::size_t,void* out,
     else{++writes;sizes.push_back(r.size);write_addresses.push_back(r.address);if(writes==fail_write)return 5;std::memcpy(p,args.buffers[0].data,r.size);}
     return 0;
 }
+void loaded_module_version_cases(){
+    Re5GameLink version_link;
+    auto install=[](const char* version){struct Wire {char marker[16];u32 abi,game;char version[16];} record{};
+        static_assert(sizeof(record)==40);std::memcpy(record.marker,"REMOD_VERSION_1",16);record.abi=1;record.game=5;
+        std::memcpy(record.version,version,std::min(std::strlen(version),sizeof(record.version)));
+        std::memcpy(memory.data()+8+6496,&record,sizeof(record));};
+    for(const char* value:{"0.28.38","0.27.9"}){
+        reset();install(value);version_link.initialize();assert(version_link.connect());
+        assert(version_link.module_version==value&&writes==0);version_link.close();assert(version_link.module_version.empty());
+    }
+    for(const char* value:{"","0.28","0.28.38-beta","00.28.38","0.28.038","0.28.38\n","1111111111111111"}){
+        reset();install(value);version_link.initialize();assert(version_link.connect());
+        assert(version_link.module_version.empty()&&writes==0);version_link.close();
+    }
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    ++pid;assert(version_link.current_module_version().empty());version_link.close();
+    reset();install("0.27.9");version_process_race=true;version_link.initialize();
+    assert(!version_link.connect()&&version_link.current_module_version().empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    ++pid;title=1;assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    memory.fill(0);assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    auto pending=snapshot();pending.status=0;std::memcpy(memory.data()+8,&pending,sizeof(pending));
+    assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    for(unsigned byte:{0u,15u,16u,20u,32u}){
+        reset();install("0.27.9");memory[8+6496+byte]^=1;
+        version_link.initialize();assert(version_link.connect()&&version_link.current_module_version().empty());
+        assert(writes==0);version_link.close();
+    }
+    reset();install("0.27.9");version_link.initialize();
+    char json[16384];auto size=version_link.diagnostic_snapshot(json,sizeof(json));
+    assert(size>0&&size<sizeof(json)&&std::string(json).find("\"module_version\":\"0.27.9\"")!=std::string::npos);
+    std::memset(memory.data()+8+6496,0,40);size=version_link.diagnostic_snapshot(json,sizeof(json));
+    assert(size>0&&std::string(json).find("\"module_version\":null")!=std::string::npos);version_link.close();
+    // A plausible version never authorizes an incompatible control block.
+    reset();install("0.28.38");auto incompatible=snapshot();incompatible.capabilities=0;
+    std::memcpy(memory.data()+8,&incompatible,sizeof(incompatible));version_link.initialize();
+    assert(!version_link.connect()&&version_link.current_module_version().empty());
+    assert(writes==0);version_link.close();
+    reset();install("0.28.38");zero_build_id=true;main_base_value=probe_base;main_size_value=re5::profile::main_size;
+    version_link.initialize();assert(!version_link.connect()&&version_link.current_module_version().empty()&&writes==0);version_link.close();
+}
+
 int main(){
+    loaded_module_version_cases();
     for(bool legacy:{false,true})for(unsigned mode:{0u,1u,2u}){
         reset();zero_build_id=true;main_base_value=probe_base;main_size_value=0x26ac000;note_kind=legacy?1:0;install_proof(legacy);
         const auto build=legacy?re5::profile::Build::Legacy:re5::profile::Build::Latest;

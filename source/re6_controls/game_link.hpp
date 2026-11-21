@@ -10,6 +10,9 @@ class Re6GameLink {
     bool info_ready_=false;
     const char* tr(const char* en,const char* ru)const{return language==re6::Language::Russian?ru:en;}
 public:
+    std::string module_version;
+    // Visible UI validation only; no worker or background game polling.
+    const std::string& current_module_version();
     re6::Language language=re6::Language::English;
     std::string details,message="Not connected";
     re6::SharedControl diagnostics{};

@@ -14,9 +14,9 @@ controls. Use the manual files in [RE6 Graphics](re6-graphics.md), also supplied
 as `README-re6-graphics.md` in the ZIP. No RE6 installation action is exposed in
 the current two-game selector.
 
-For the local **0.28.33 first-person candidate**, install the matching full mod
+For the local **0.28.38 first-person candidate**, install the matching full mod
 for each game being tested, then reopen its overlay from the loader list. Both
-app and overlay must show 0.28.33. Console first-person validation is pending.
+app, overlay and loaded module must show 0.28.38. Console first-person validation is pending.
 
 ## Install the standalone NRO
 
@@ -28,7 +28,7 @@ Object distance changes loaded geometry culling only. To apply graphics fully,
 close RE4 through **HOME → X → Close** and relaunch it; returning to the game
 menu or reopening the overlay is insufficient. Quality image quality and
 performance still require hardware checks. Update module and overlay together
-with **Install / update mod**.
+with **Install mod and overlay**.
 
 1. Copy `re4-controls.nro` from the release to
    `sdmc:/switch/re4-controls/re4-controls.nro`.
@@ -36,7 +36,7 @@ with **Install / update mod**.
    installed title, then select RE Controls. Keep the target game fully closed.
 3. The app prepares its own `bridge.nro`/`game.nro` files and HOME shortcut.
    It updates only its own application, `0100E4C04E540000`.
-4. Select **RE4** or **RE5** with **L/R**, then **Install / update mod**. The game must be closed.
+4. Select **RE4** or **RE5** with **L/R**, then **Install mod and overlay**. The game must be closed.
 
 No console keys or GitHub token are required. Existing Uberhand/Tesla files,
 game saves and RomFS translations are preserved. A foreign `subsdk9` or
@@ -106,7 +106,7 @@ and embedded version before replacing both app images. Previous images are kept,
 and failed publication attempts restore the old files when possible.
 
 Reopen RE Controls after installation. With the target game closed, select RE4
-or RE5 and choose **Install / update mod** to install its bundled module/overlay.
+or RE5 and choose **Install mod and overlay** to install its bundled module/overlay.
 For legacy RE6 Graphics, update its three manual SD ZIP files with RE6 closed;
 there is no RE6 installer tab. Updating the app alone does not update installed
 modules/overlays. Reselect a replaced overlay from the loader list to unload its
@@ -129,7 +129,7 @@ users should never enter a token.
 
 3. Reopen RE Controls in application mode; it prepares its own HOME shortcut.
    With the games closed, select each used **RE4 / RE5** page and choose
-   **Install / update mod**. For legacy RE6 Graphics replace the three manual
+   **Install mod and overlay**. For legacy RE6 Graphics replace the three manual
    files listed in `README-re6-graphics.md` from the same SD ZIP.
 4. Launch the game again and connect its overlay to the game.
 
@@ -150,7 +150,7 @@ The own HOME application can be removed separately from System Settings.
 ## Русский кратко
 
 Скопируйте NRO на SD, закройте нужную игру и запустите приложение из hbmenu в
-режиме приложения. Кнопками L/R выберите RE4 или RE5 и «Установить / обновить мод».
+режиме приложения. Кнопками L/R выберите RE4 или RE5 и «Установить мод и оверлей».
 Затем в игре откройте свой загрузчик оверлеев, выберите RE4 Controls или
 RE5 Controls и подключитесь к игре. Перед настройкой RE5 выберите локального игрока.
 Страницы RE6 больше нет; её отдельная графика устанавливается вручную из трёх

@@ -13,8 +13,9 @@ the default language. Release filenames remain `re4-controls.*`.
 The current release is **[0.28.32](docs/releases/v0.28.32.md)** (2026-11-19),
 including changes since public 0.28.27.
 
-Local **0.28.37** corrects the camera-field mismatch that blocked first-person
-rendering in the 0.28.36 RE5 console capture. Actual first-person visuals still
+Local **0.28.38** replaces the fixed RE5 model-count restriction that rejected
+Chris's first-person arms. It also shows the loaded module version in overlays
+and combines module/overlay installation. Actual first-person visuals still
 need console verification; the separate RE4 defect remains open. See the
 [candidate guide](docs/re5-controls.md#first-person-candidate).
 
@@ -148,7 +149,7 @@ received equivalent physical acceptance.
 1. Copy `re4-controls.nro` to `sdmc:/switch/re4-controls/re4-controls.nro`.
 2. Close the target game. Launch hbmenu in **application mode** by holding R while
    starting an installed title, then open RE Controls. It prepares its HOME shortcut.
-3. Select RE4 or RE5 with **L/R**, then **Install / update mod**. Existing
+3. Select RE4 or RE5 with **L/R**, then **Install mod and overlay**. Existing
    Uberhand/Tesla, saves, translations and other mods are preserved; foreign-file
    conflicts are rejected.
 4. Start the game, open your loader, select **RE4 Controls** or **RE5 Controls**,
@@ -158,7 +159,7 @@ received equivalent physical acceptance.
 [Installation](docs/installation.md) · [RE5 installation](docs/re5-controls.md#install-and-update)
 
 For GitHub updates choose **Updates → Check for updates → Download / install**.
-Reopen the app, close the game and run **Install / update mod** again. Updating
+Reopen the app, close the game and run **Install mod and overlay** again. Updating
 only the app/overlay does not replace the game module. After replacing an overlay,
 return to Uberhand/Tesla's list and reselect it to unload the older copy.
 

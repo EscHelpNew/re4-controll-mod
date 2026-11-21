@@ -269,3 +269,34 @@ qualification adds the64 missing scalar copy instructions per image to its
 21 already guarded direct dependencies; core/full counts become5968/10877
 and mandatory3145 is unchanged. Original compiled identity replays pass
 for both images. Physical first-person rendering and RE4 remain open.
+
+
+### RE5 native anatomy and gun reference, local0.28.38
+
+The37 capture connected to the installed legacy module, accepted the camera,
+and rejected body extraction at the fixed130/162 or147/179 count gate. Original
+Normal archives are unchanged by the installed translated update but contain
+multiple body variants. The replacement selector qualifies distal anatomy from
+hierarchy, local bind, envelopes and skin weights, preserving native enable,
+group, main-pass and LOD decisions. Original replay admitted28of33 model/LOD
+combinations, with5 coherent native fallbacks and no partial viewmodels. The
+existing7primitive/16384index storage bounds remain unchanged.
+
+Independent review reproduced same-frame reuse after a native descriptor change
+and a Switch compiler FMA crossing a native integer LOD threshold. Exact immutable
+submission comparison and a narrowly noncontracting LOD helper close those cases.
+A separate originalWP02 audit found inverted skin matrices contain quantized
+vertex decode, displacing the former neutral locator by27.87model units. Native
+local-bone FK replaces that reference; the live locator, physical ray and native
+effects retain their existing handling. Paired callback tests cover the original
+weapon-shaped reference, bothplayers, centered/corner composition and native
+handoff. Original proof checks97model metadata operands plus77joint operands and
+14row-product operations on both SHA-pinned images. The final optional union is
+2883instructions and28pointer cells; core/full ABI2counts are6084/10993 and
+mandatory3145 remains unchanged. Hardware presentation is still unverified.
+
+The38 overlay separately shows actual module and overlay versions, and the app
+has one full mod-and-overlay install action. Existing IPC offsets remain intact;
+immutable optional version tails are6496(RE5) and128(RE6), each40bytes. No new
+always-on monitoring, journal or thread is introduced. RE4 first-person work
+remains deferred by the user until RE5 is validated.

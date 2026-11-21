@@ -7,9 +7,9 @@
 #include <cstring>
 namespace re4 {
 namespace {
-const std::array<HomeItem,10> re5_home_items{{
-    {{"Install / update mod","Установить / обновить мод"},{"Install RE5 controls and graphics.\nClose Resident Evil 5 before installing.","Установить управление и графику RE5.\nПеред установкой закройте Resident Evil 5."}},
-    {{"Install overlay menu","Установить меню оверлея"},{"Update the RE5 Controls overlay.\nKeeps the existing Uberhand installation.","Обновить меню RE5 Controls.\nСуществующий Uberhand сохраняется."}},
+enum HomeRow : unsigned { InstallRow, DisableRow, ControlsRow, DiagnosticsRow, GraphicsRow, GameOptionsRow, UpdatesRow, LanguageRow, ExitRow };
+const std::array<HomeItem,9> re5_home_items{{
+    {{"Install mod and overlay","Установить мод и оверлей"},{"Install or update the RE5 module and overlay.\nClose Resident Evil 5 first.","Установить или обновить модуль и оверлей RE5.\nСначала закройте Resident Evil 5."}},
     {{"Disable mod","Отключить мод"},{"Disable only this mod's RE5 files.\nRestart RE5 for native controls.","Отключить только файлы мода RE5.\nПерезапустите RE5 для штатного управления."}},
     {{"Control settings","Настройки управления"},{"Edit controls for the selected local player.\nEach player has independent settings.","Управление выбранного локального игрока.\nУ каждого игрока свои настройки."}},
     {{"Controller diagnostics","Проверка контроллера"},{"Check the selected player's sticks and gyro.\nZL: open gyro debug mode.","Стики и гироскоп выбранного игрока.\nZL: открыть отладку гироскопа."}},
@@ -19,13 +19,10 @@ const std::array<HomeItem,10> re5_home_items{{
     {{"Language","Язык"},{"Choose English or Russian for all games.","Русский или английский для всех игр."}},
     {{"Exit","Выход"},{"Return to the HOME menu.","Вернуться на главный экран консоли."}}
 }};
-const std::array<HomeItem,6> re6_home_items{{
-    {{"Install RE6 module","Установить модуль RE6"},
-     {"Install the RE6 graphics module.\nClose Resident Evil 6 before installing.",
-      "Установить модуль графики RE6.\nПеред установкой закройте Resident Evil 6."}},
-    {{"Install RE6 overlay","Установить оверлей RE6"},
-     {"Install the RE6 Graphics menu.\nKeeps the existing Uberhand installation.",
-      "Установить меню графики RE6.\nСуществующий Uberhand сохраняется."}},
+const std::array<HomeItem,5> re6_home_items{{
+    {{"Install mod and overlay","Установить мод и оверлей"},
+     {"Install or update the RE6 module and overlay.\nClose Resident Evil 6 first.",
+      "Установить или обновить модуль и оверлей RE6.\nСначала закройте Resident Evil 6."}},
     {{"Graphics","Графика"},
      {"Save separate RE6 graphics settings.\nChanges apply on the next RE6 launch.\nA: open. B: return.",
       "Отдельные настройки графики RE6.\nПрименятся при следующем запуске RE6.\nA: открыть. B: назад."}},
@@ -48,14 +45,11 @@ const std::array<HomeItem,3> re6_graphics_items{{
       "Вернуть штатную фильтрацию текстур.\nПри следующем запуске RE6.\nЯзык сохранится. A: сбросить."}}
 }};
 }
-const std::array<HomeItem,10>& installer_home_items(){
-    static constexpr std::array<HomeItem,10> items{{
-        {{"Install / update mod","Установить / обновить мод"},
-         {"Install smooth controls and the overlay.\nClose Resident Evil 4 before installing.",
-          "Установить управление и меню оверлея.\nПеред установкой закройте Resident Evil 4."}},
-        {{"Install overlay menu","Установить меню оверлея"},
-         {"Update only the RE4 Controls menu.\nKeeps the existing Uberhand installation.",
-          "Обновить только меню RE4 Controls.\nСуществующий Uberhand сохраняется."}},
+const std::array<HomeItem,9>& installer_home_items(){
+    static constexpr std::array<HomeItem,9> items{{
+        {{"Install mod and overlay","Установить мод и оверлей"},
+         {"Install or update the RE4 module and overlay.\nClose Resident Evil 4 first.",
+          "Установить или обновить модуль и оверлей RE4.\nСначала закройте Resident Evil 4."}},
         {{"Disable mod","Отключить мод"},
          {"Disable this mod's owned files.\nStart RE4 again to use native controls.",
           "Отключить только файлы нашего мода.\nПосле запуска RE4 управление будет штатным."}},
@@ -84,7 +78,7 @@ const std::array<HomeItem,10>& installer_home_items(){
 unsigned InstallerModel::item_count()const{
     if(page==InstallerPage::Updates)return 3;
     if(page==InstallerPage::LocalUpdate)return 1;
-    if(game==GameTarget::RE6)return page==InstallerPage::Home?6:page==InstallerPage::Graphics?3:0;
+    if(game==GameTarget::RE6)return page==InstallerPage::Home?re6_home_items.size():page==InstallerPage::Graphics?re6_graphics_items.size():0;
     if(page==InstallerPage::GyroTest)return control_group_count(ControlGroup::Gyro)+1;
     if(page==InstallerPage::Game)return 10;
     if(page==InstallerPage::CharacterAppearance)return 8;
@@ -92,7 +86,7 @@ unsigned InstallerModel::item_count()const{
     if(page==InstallerPage::ControlGroup)return control_group_count(control_group)+(control_group==ControlGroup::Gyro?1:0);
     if(page==InstallerPage::Mapping)return kMappingRowCount;
     if(page==InstallerPage::MappingTargets)return kButtonCount+1;
-    return page==InstallerPage::Home?10:page==InstallerPage::Controls?unsigned(ControlGroup::Count)+1:0;
+    return page==InstallerPage::Home?installer_home_items().size():page==InstallerPage::Controls?unsigned(ControlGroup::Count)+1:0;
 }
 ControlId InstallerModel::selected_control()const{
     if(game==GameTarget::RE6)return ControlId::Count;
@@ -211,7 +205,7 @@ InstallerAction InstallerModel::handle_impl(UiEvent event){
         }
         if(event==UiEvent::Back){
             if(page==InstallerPage::Home)return InstallerAction::Exit;
-            page=InstallerPage::Home;selected=2;return InstallerAction::None;
+            page=InstallerPage::Home;selected=home_selected;return InstallerAction::None;
         }
         const auto count=item_count();
         if(event==UiEvent::Up || event==UiEvent::Down){
@@ -233,13 +227,13 @@ InstallerAction InstallerModel::handle_impl(UiEvent event){
                 (int(re6_settings.texture_filtering)+direction+5)%5);
             return InstallerAction::SaveRe6Graphics;
         }
-        if(selected==4 && (event==UiEvent::Confirm || event==UiEvent::Left || event==UiEvent::Right)){
+        if(selected==3 && (event==UiEvent::Confirm || event==UiEvent::Left || event==UiEvent::Right)){
             change_control(settings,ControlId::Language,1);re5_settings_edited_=false;return InstallerAction::SaveSettings;
         }
         if(event!=UiEvent::Confirm)return InstallerAction::None;
-        if(selected==2){home_selected=2;page=InstallerPage::Graphics;selected=0;return InstallerAction::None;}
-        if(selected==3){home_selected=3;page=InstallerPage::Updates;selected=0;return InstallerAction::None;}
-        return selected==0?InstallerAction::InstallGame:selected==1?InstallerAction::InstallOverlay:InstallerAction::Exit;
+        if(selected==1){home_selected=selected;page=InstallerPage::Graphics;selected=0;return InstallerAction::None;}
+        if(selected==2){home_selected=selected;page=InstallerPage::Updates;selected=0;return InstallerAction::None;}
+        return selected==0?InstallerAction::InstallGame:InstallerAction::Exit;
     }
     profile_note.clear();
     if(event==UiEvent::Exit)return InstallerAction::Exit;
@@ -252,7 +246,7 @@ InstallerAction InstallerModel::handle_impl(UiEvent event){
             selected=unsigned(control_group)<unsigned(ControlGroup::Count)?unsigned(control_group)+1:0;
             controls_selected=selected;return InstallerAction::None;
         }
-        if(page==InstallerPage::Controls){page=InstallerPage::Home;selected=3;return InstallerAction::None;}
+        if(page==InstallerPage::Controls){page=InstallerPage::Home;selected=home_selected;return InstallerAction::None;}
         if(page==InstallerPage::Home)return InstallerAction::Exit;
         const bool cancel=page==InstallerPage::Updates && (update.stage==UpdateStage::Checking
             || update.stage==UpdateStage::Downloading || update.stage==UpdateStage::Installing);
@@ -260,11 +254,10 @@ InstallerAction InstallerModel::handle_impl(UiEvent event){
         return cancel?InstallerAction::CancelUpdate:InstallerAction::None;
     }
     if(page==InstallerPage::Home){
-        if(game==GameTarget::RE5 && selected==6 && (event==UiEvent::Confirm||event==UiEvent::Left||event==UiEvent::Right)){
+        if(game==GameTarget::RE5 && selected==GameOptionsRow && (event==UiEvent::Confirm||event==UiEvent::Left||event==UiEvent::Right)){
             capture_game_settings();re5_player^=1;restore_game_settings();return InstallerAction::None;
         }
         if(event==UiEvent::QuickInstall)return InstallerAction::InstallGame;
-        if(event==UiEvent::QuickOverlay)return InstallerAction::InstallOverlay;
         if(event==UiEvent::QuickDisable)return InstallerAction::DisableGame;
     }
     const auto count=item_count();
@@ -376,17 +369,16 @@ InstallerAction InstallerModel::handle_impl(UiEvent event){
         return change_control(settings,spec.id,event==UiEvent::Left?-1:1)?InstallerAction::SaveSettings:InstallerAction::None;
     }
     if(page!=InstallerPage::Home || selected>=count)return InstallerAction::None;
-    if(selected==8 && (event==UiEvent::Confirm||event==UiEvent::Left||event==UiEvent::Right)){
+    if(selected==LanguageRow && (event==UiEvent::Confirm||event==UiEvent::Left||event==UiEvent::Right)){
         change_control(settings,ControlId::Language,1);re5_settings_edited_=false;return InstallerAction::SaveSettings;
     }
     if(event!=UiEvent::Confirm)return InstallerAction::None;
-    if(selected==0)return InstallerAction::InstallGame;
-    if(selected==1)return InstallerAction::InstallOverlay;
-    if(selected==2)return InstallerAction::DisableGame;
-    if(selected==9)return InstallerAction::Exit;
+    if(selected==InstallRow)return InstallerAction::InstallGame;
+    if(selected==DisableRow)return InstallerAction::DisableGame;
+    if(selected==ExitRow)return InstallerAction::Exit;
     home_selected=selected;
     graphics_origin=InstallerPage::Home;
-    page=selected==3?InstallerPage::Controls:selected==4?InstallerPage::Diagnostics:selected==5?InstallerPage::Graphics:selected==6?InstallerPage::Game:InstallerPage::Updates;
+    page=selected==ControlsRow?InstallerPage::Controls:selected==DiagnosticsRow?InstallerPage::Diagnostics:selected==GraphicsRow?InstallerPage::Graphics:selected==GameOptionsRow?InstallerPage::Game:InstallerPage::Updates;
     selected=0;return InstallerAction::None;
 }
 const char* InstallerModel::page_title()const{
@@ -430,21 +422,21 @@ const char* InstallerModel::status_text()const{
         return updates[index<9?index:7].get(settings.language);
     }
     if(game==GameTarget::RE5){
-        if(status==InstallerStatus::Installed)return Bilingual{"Mod installed. Start RE5 again.","Мод установлен. Запустите RE5 заново."}.get(settings.language);
+        if(status==InstallerStatus::Installed)return Bilingual{"Mod and overlay installed. Restart RE5.","Мод и оверлей установлены. Перезапустите RE5."}.get(settings.language);
         if(status==InstallerStatus::OverlayInstalled)return Bilingual{"RE5 overlay menu installed","Меню оверлея RE5 установлено"}.get(settings.language);
         if(status==InstallerStatus::Disabled)return Bilingual{"Mod disabled. Start RE5 again.","Мод отключён. Запустите RE5 заново."}.get(settings.language);
         if(status==InstallerStatus::GameRunning)return Bilingual{"Close Resident Evil 5 first","Сначала закройте Resident Evil 5"}.get(settings.language);
     }
     if(game==GameTarget::RE6){
         if(status==InstallerStatus::Disabled)return Bilingual{"Module disabled. Start RE6 again.","Модуль отключён. Запустите RE6 заново."}.get(settings.language);
-        if(status==InstallerStatus::Installed)return Bilingual{"Module installed. Start RE6 again.","Модуль установлен. Запустите RE6 заново."}.get(settings.language);
+        if(status==InstallerStatus::Installed)return Bilingual{"Mod and overlay installed. Restart RE6.","Мод и оверлей установлены. Перезапустите RE6."}.get(settings.language);
         if(status==InstallerStatus::GameRunning)return Bilingual{"Close Resident Evil 6 first","Сначала закройте Resident Evil 6"}.get(settings.language);
         if(status==InstallerStatus::Failed)return Bilingual{"Operation failed. See details.","Ошибка операции. См. описание."}.get(settings.language);
     }
     static constexpr Bilingual messages[]={
         {"Ready","Готово"},
         {"Settings saved","Настройки сохранены"},
-        {"Mod installed. Start RE4 again.","Мод установлен. Запустите RE4 заново."},
+        {"Mod and overlay installed. Restart RE4.","Мод и оверлей установлены. Перезапустите RE4."},
         {"Overlay menu installed","Меню оверлея установлено"},
         {"Mod disabled. Start RE4 again.","Мод отключён. Запустите RE4 заново."},
         {"Close Resident Evil 4 first","Сначала закройте Resident Evil 4"},
@@ -467,8 +459,8 @@ const char* InstallerModel::selected_help()const{
         if(selected==2)return Bilingual{"Open a local update receiver.\nIt stays Off until you enable it.\nShared by RE4, RE5 and RE6.",
             "Открыть локальное обновление.\nВключается только вручную.\nОбщее для RE4, RE5 и RE6."}.get(settings.language);
         if(update.stage==UpdateStage::Installed)return Bilingual{
-            "Reopen this app to start the new version.\nThen use Install / update mod while\nResident Evil4 is closed.",
-            "Откройте приложение заново. Затем\nвыберите «Установить / обновить мод»,\nпока Resident Evil4 закрыта."}.get(settings.language);
+            "Reopen this app and close the game.\nThen choose Install mod and overlay.",
+            "Откройте приложение заново и закройте игру.\nЗатем выберите «Установить мод и оверлей»."}.get(settings.language);
         return Bilingual{"Check the latest public GitHub release,\nthen choose Download / install.\nSettings are kept. No token is needed.",
             "Проверьте последний публичный релиз,\nзатем выберите «Скачать / установить».\nНастройки сохраняются. Токен не нужен."}.get(settings.language);
     }
@@ -480,7 +472,7 @@ const char* InstallerModel::selected_help()const{
     }
     if(game==GameTarget::RE6){
         if(page==InstallerPage::Graphics)return re6_graphics_items[selected<3?selected:0].help.get(settings.language);
-        return page==InstallerPage::Home?re6_home_items[selected<6?selected:0].help.get(settings.language):"";
+        return page==InstallerPage::Home?re6_home_items[selected<re6_home_items.size()?selected:0].help.get(settings.language):"";
     }
     if(!profile_note.empty() && ((page==InstallerPage::Graphics && selected==unsigned(GraphicsId::Profile))
         || selected_control()==ControlId::Profile))return profile_note.c_str();
@@ -503,7 +495,7 @@ const char* InstallerModel::selected_help()const{
     if(page==InstallerPage::Graphics)return graphics_spec(static_cast<GraphicsId>(selected)).help.get(settings.language);
     if(page==InstallerPage::Mapping)return game==GameTarget::RE5&&selected==0?re5::control_help(ControlId::ButtonMapping,settings):mapping_row_help(selected,settings.language);
     if(page==InstallerPage::MappingTargets)return mapping_target_help(settings.language);
-    if(page==InstallerPage::Home)return (game==GameTarget::RE5?re5_home_items:installer_home_items())[selected<10?selected:0].help.get(settings.language);
+    if(page==InstallerPage::Home)return (game==GameTarget::RE5?re5_home_items:installer_home_items())[selected<item_count()?selected:0].help.get(settings.language);
     if(page==InstallerPage::Controls)return selected==0?(game==GameTarget::RE5?re5::control_help(ControlId::Profile,settings):control_help_text(control_spec(ControlId::Profile),settings)):control_group_spec(static_cast<ControlGroup>(selected-1)).help.get(settings.language);
     if(page==InstallerPage::ControlGroup){
         const auto id=selected_control();
@@ -533,7 +525,7 @@ std::string InstallerModel::item_label(unsigned index)const{
     if(page==InstallerPage::Graphics)return graphics_spec(static_cast<GraphicsId>(index)).label.get(settings.language);
     if(page==InstallerPage::Mapping)return mapping_row_label(index,settings.language);
     if(page==InstallerPage::MappingTargets)return mapping_target_label(index,settings.language);
-    if(page==InstallerPage::Home)return (game==GameTarget::RE5?re5_home_items:installer_home_items())[index<10?index:0].label.get(settings.language);
+    if(page==InstallerPage::Home)return (game==GameTarget::RE5?re5_home_items:installer_home_items())[index].label.get(settings.language);
     if(page==InstallerPage::Updates)return (index==0?Bilingual{"Check for updates","Проверить обновления"}
         :Bilingual{"Download / install","Скачать / установить"}).get(settings.language);
     return control_spec(static_cast<ControlId>(index)).label.get(settings.language);
@@ -544,7 +536,7 @@ std::string InstallerModel::item_value(unsigned index)const{
     if(page==InstallerPage::Updates)return index==1?update.version:"";
     if(page==InstallerPage::GyroTest)return index==item_count()-1?"A":control_value_text(control_spec(control_group_item(ControlGroup::Gyro,index)),gyro_test_draft_);
     if(game==GameTarget::RE6){
-        if(page==InstallerPage::Home)return index==4?(settings.language==Language::Russian?"Русский":"English"):"";
+        if(page==InstallerPage::Home)return index==3?(settings.language==Language::Russian?"Русский":"English"):"";
         if(index==2)return "A";
         if(index==0){
             constexpr const char* values[]={"Native","AF 2x","AF 4x","AF 8x","AF 16x"};
@@ -553,7 +545,7 @@ std::string InstallerModel::item_value(unsigned index)const{
         }
         return Bilingual{"FXAA3 (native)","FXAA3 (штатное)"}.get(settings.language);
     }
-    if(page==InstallerPage::Home && game==GameTarget::RE5 && index==6)
+    if(page==InstallerPage::Home && game==GameTarget::RE5 && index==GameOptionsRow)
         return re5_player==0?Bilingual{"Player 1","Игрок 1"}.get(settings.language):Bilingual{"Player 2","Игрок 2"}.get(settings.language);
     if(page==InstallerPage::Controls){
         if(index!=0)return "";
@@ -575,8 +567,8 @@ std::string InstallerModel::item_value(unsigned index)const{
     if(page==InstallerPage::Graphics)return graphics_value_text(graphics_spec(static_cast<GraphicsId>(index)),settings);
     if(page==InstallerPage::Mapping)return mapping_row_value(index,settings);
     if(page==InstallerPage::MappingTargets)return index==mapping_target_index(settings,mapping_source)?"*":"";
-    if(page==InstallerPage::Home && index==8)return settings.language==Language::Russian?"Русский":"English";
-    if(page==InstallerPage::Home && index==3)return curve_name(settings.stick_curve,settings.language);
+    if(page==InstallerPage::Home && index==LanguageRow)return settings.language==Language::Russian?"Русский":"English";
+    if(page==InstallerPage::Home && index==ControlsRow)return curve_name(settings.stick_curve,settings.language);
     return "";
 }
 void InstallerModel::installation_result(const char* result){

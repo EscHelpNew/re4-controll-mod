@@ -1,4 +1,5 @@
 #include "game_link.hpp"
+#include "re4/module_version.hpp"
 #include "re5/identity_profile.hpp"
 #include "re5/native_input.hpp"
 #include "re5/runtime_probe.hpp"
@@ -176,6 +177,12 @@ bool re5_ready(const re5::SharedControl& c){return !std::memcmp(c.marker,re5::kS
     &&c.abi==re5::kSharedAbi&&c.status==1&&c.capabilities&&!(c.capabilities&~re5::kKnownCapabilities)&&!c.reserved
     &&!(c.sequence&1)&&c.applied_sequence==c.sequence;}
 }
+const std::string& Re5GameLink::current_module_version(){
+    if(module_version.empty())return module_version;
+    u64 current=0;
+    if(!process_||!info_ready_||R_FAILED(pmdmntGetApplicationProcessId(&current))||current!=process_)module_version.clear();
+    return module_version;
+}
 void Re5GameLink::initialize(){
     close();
     initialized_=true;info_result_=pminfoInitialize();info_ready_=R_SUCCEEDED(info_result_);
@@ -193,12 +200,12 @@ void Re5GameLink::close(){
     if(!borrowed_&&serviceIsActive(&service_))serviceClose(&service_);
     service_={};borrowed_=false;
     if(info_ready_)pminfoExit();
-    info_ready_=initialized_=false;process_=address_=0;expected_sequence_=0;
+    info_ready_=initialized_=false;process_=address_=0;module_version.clear();expected_sequence_=0;
     connected_build_=Re5Build::None;connected_main_base_=connected_main_size_=connected_control_bytes_=0;recovered_identity_=false;
     observed_={};diagnostics={};
 }
 bool Re5GameLink::connect(){
-    address_=process_=0;expected_sequence_=0;connected_build_=Re5Build::None;
+    address_=process_=0;module_version.clear();expected_sequence_=0;connected_build_=Re5Build::None;
     connected_main_base_=connected_main_size_=connected_control_bytes_=0;recovered_identity_=false;
     diagnostics={};observed_={};details.clear();u64 pid=0,title=0;
     auto record=[&](unsigned stage,Result result){observed_.results[stage]={result,true};return result;};
@@ -306,7 +313,18 @@ bool Re5GameLink::connect(){
                         observed_.status="identity_changed";observed_.supported=false;
                         message=tr("Game restarted. Reconnect","Игра перезапущена. Подключитесь заново");return false;
                     }
+                    constexpr std::size_t version_offset=re5::kCameraProbeOffset+re5::kCameraProbeBytes;
+                    static_assert(version_offset==6496);
+                    re4::ModuleVersionRecord version{};std::string loaded_version;
+                    if(candidate-m.addr<=m.size&&version_offset+sizeof(version)<=m.size-(candidate-m.addr)
+                        &&R_SUCCEEDED(re5_read(&service_,candidate+version_offset,&version,sizeof(version))))
+                        loaded_version=re4::module_version_text(version,5);
+                    if(!re5_same_process(pid)){
+                        observed_.status="identity_changed";observed_.supported=false;
+                        message=tr("Game restarted. Reconnect","Игра перезапущена. Подключитесь заново");return false;
+                    }
                     address_=candidate;process_=pid;diagnostics=verified;expected_sequence_=c.sequence;
+                    module_version=loaded_version;
                     connected_build_=build;connected_main_base_=metadata.main.base;connected_main_size_=metadata.main.size;
                     connected_control_bytes_=m.size-(candidate-m.addr);
                     recovered_identity_=recovered;observed_.supported=true;
@@ -341,6 +359,7 @@ std::size_t Re5GameLink::diagnostic_snapshot(char* out,std::size_t capacity){
     };
     id(ids[0],observed_.process_valid,observed_.process_id);id(ids[1],observed_.program_valid,observed_.program_id);
     id(ids[2],observed_.metadata_valid,observed_.metadata_process_id);id(ids[3],observed_.metadata_valid,observed_.metadata_program_id);
+    char module[19]="null";
     char actual[67]="null",effective[67]="null",expected[65];
     if(observed_.metadata_valid){actual[0]='"';re5_build_text(observed_.build_id.data(),actual+1);actual[65]='"';actual[66]=0;}
     if(observed_.supported){effective[0]='"';re5_build_text(observed_.effective_build_id.data(),effective+1);effective[65]='"';effective[66]=0;}
@@ -391,13 +410,16 @@ std::size_t Re5GameLink::diagnostic_snapshot(char* out,std::size_t capacity){
     re5_runtime_json(runtime,runtime_json,sizeof(runtime_json));
     if(!re5_camera_json(camera,camera_probe_json_.data(),camera_probe_json_.size())){camera={nullptr,"capacity"};std::memcpy(camera_probe_json_.data(),"null",5);}
     auto& json=diagnostic_json_;
-    auto format_json=[&](){return std::snprintf(json.data(),json.size(),"{\"schema\":1,\"game\":\"RE5\",\"overlay_version\":\"%s\",\"status\":\"%s\","
+    auto format_json=[&](){
+        std::memcpy(module,"null",5);
+        if(!current_module_version().empty())std::snprintf(module,sizeof(module),"\"%s\"",module_version.c_str());
+        return std::snprintf(json.data(),json.size(),"{\"schema\":1,\"game\":\"RE5\",\"overlay_version\":\"%s\",\"module_version\":%s,\"status\":\"%s\","
         "\"process_id\":%s,\"program_id\":%s,\"metadata_process_id\":%s,\"metadata_program_id\":%s,"
         "\"build_id\":%s,\"effective_build_id\":%s,\"identity_source\":\"%s\",\"expected_build_id\":\"%s\",\"supported\":%s,"
         "\"main_extent\":%s,\"image_notes\":%s,"
         "\"result_codes\":{\"pminfo\":%s,\"service\":%s,\"process\":%s,\"program\":%s,\"attach\":%s,\"metadata\":%s,"
         "\"verify_process\":%s,\"verify_program\":%s},\"ipc\":%s,\"input_routes\":%s,\"runtime\":%s,\"camera_probe_status\":\"%s\",\"camera_probe\":%s}",
-        re4::kVersion,observed_.status,ids[0],ids[1],ids[2],ids[3],actual,effective,observed_.identity_source,expected,observed_.supported?"true":"false",
+        re4::kVersion,module,observed_.status,ids[0],ids[1],ids[2],ids[3],actual,effective,observed_.identity_source,expected,observed_.supported?"true":"false",
         main_extent,notes,results[0],results[1],results[2],results[3],results[4],results[5],results[6],results[7],ipc,routes.data(),runtime_json,camera.status,camera_probe_json_.data());};
     int size=format_json();
     if(size<0||std::size_t(size)>=json.size()||std::size_t(size)>=capacity)return 0;
@@ -412,7 +434,7 @@ bool Re5GameLink::apply(const re5::Settings& settings){
     if(!re5::valid_settings(settings)){message=tr("Invalid RE5 settings","Недопустимые настройки RE5");return false;}
     if(!address_&&!connect())return false;
     auto lost=[&](){
-        address_=process_=0;connected_build_=Re5Build::None;connected_main_base_=connected_main_size_=connected_control_bytes_=0;
+        address_=process_=0;module_version.clear();connected_build_=Re5Build::None;connected_main_base_=connected_main_size_=connected_control_bytes_=0;
         recovered_identity_=false;observed_.supported=false;observed_.identity_source="unavailable";
         message=tr("Game restarted. Reconnect","Игра перезапущена. Подключитесь заново");return false;
     };
@@ -430,7 +452,7 @@ bool Re5GameLink::apply(const re5::Settings& settings){
     re5::SharedControl c{};
     if(R_FAILED(re5_read(&service_,address_,&c,sizeof(c)))||!re5_ready(c)||c.sequence!=expected_sequence_){
         connected_build_=Re5Build::None;recovered_identity_=false;observed_.supported=false;
-        address_=process_=0;message=tr("Connection lost","Связь потеряна");return false;}
+        address_=process_=0;module_version.clear();message=tr("Connection lost","Связь потеряна");return false;}
     re5::SharedControl verified{};re5::Settings previous;
     if(!re5::decode_settings(c.settings,sizeof(c.settings),previous)
         ||R_FAILED(re5_read(&service_,address_,&verified,sizeof(verified)))||!re5_ready(verified)

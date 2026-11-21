@@ -54,7 +54,8 @@ def package() -> None:
     }
     manifest = {'status': f'experimental; {get_version()} native RE4/RE5 first-person candidate; console first-person acceptance pending; reported console rendering failure under investigation',
                 'version': get_version(),
-                'features': ['native RE4/RE5 first-person arms and qualified weapons: lower-right hold/reload, smooth centered aim/fire',
+                'features': ['actual loaded module version in overlays; one full mod-and-overlay installation action',
+                             'native RE4/RE5 first-person arms and qualified weapons: lower-right hold/reload, smooth centered aim/fire',
                              'RE5 per-player first-person views and qualified wp02 handgun flash; other effects retain native handling',
                              'RE5 independent local-player controls, Modern/free/first-person camera and gyro',
                              'RE5 shared AF16x, SMAA and matched 1.75x far/frustum Quality graphics with full-restart guidance',
@@ -119,7 +120,7 @@ def package() -> None:
                              'user confirmed right-stick aim zero/variable-speed behavior in 0.4.0',
                              'user confirmed restored game startup after hook-pool fix',
                              'diagnostic sticks/gyro on console', 'NRO changed-image reload and new PID', 'cold-launch credential'],
-                'pending': ['0.28.37 corrects the captured RE5 camera projection-field mismatch; actual first-person visuals need console verification and the separate RE4 defect remains open',
+                'pending': ['0.28.38 replaces the captured RE5 fixed model-count rejection with anatomy and native LOD qualification; actual first-person visuals need console verification and the separate RE4 defect remains open',
                             'first-person console alignment, close walls, native animation, frame cost and separate player/weapon/costume acceptance in RE4 and RE5',
                             'RE5 split-screen, latest main, other controllers and first-person transitions beyond the installed legacy player1 hardware check',
                             '0.27.1 overlay discovery, actual weapon archive/method qualification, height-relative camera/case framing and corrected first-name HUD placement',

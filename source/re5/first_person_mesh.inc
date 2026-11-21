@@ -3,10 +3,43 @@
 namespace fps_mesh {
 using namespace re5::viewmodel;
 using Primitive=std::array<std::uint8_t,56>;
+struct Visibility {
+ unsigned lod=0;std::array<unsigned,4> groups_read{};std::array<unsigned,128> group_masks{};
+ bool operator==(const Visibility& other)const{return lod==other.lod&&groups_read==other.groups_read&&group_masks==other.group_masks;}
+};
+// Native DC13B4..13C8 rounds each product before addition and FCVTZS.
+__attribute__((optimize("fp-contract=off")))
+bool lod_mask(std::uintptr_t unit,const std::array<float,3>& eye,const std::array<float,4>& bounds,unsigned& mask,fps_probe::Mesh trace={}){
+ std::uint64_t flags=0;if(!trace.get(unit,0x138,flags))return trace.reject();
+ const unsigned hint=(flags>>41)&15;
+ if(hint<8){mask=hint;return true;}
+ // DC13DC..DC142C selects by truncated distance when the signed hint is negative.
+ const float dx=bounds[0]-eye[0],dy=bounds[1]-eye[1],dz=bounds[2]-eye[2];
+ const float distance=std::sqrt((dx*dx+dy*dy)+dz*dz);
+ std::array<float,2> limits{};
+ if(!std::isfinite(distance)||distance>=2147483648.f||!trace.get(unit,0x190,limits)
+  ||!std::isfinite(limits[0])||!std::isfinite(limits[1]))return trace.reject();
+ const float truncated=float(int(distance));mask=truncated>limits[0]?4u:truncated>limits[1]?2u:1u;return true;
+}
+bool still_visible(std::uintptr_t unit,const Visibility& expected,const std::array<float,3>& eye,const std::array<float,4>& bounds,fps_probe::Mesh trace={}){
+ unsigned actual=0;if(!lod_mask(unit,eye,bounds,actual,trace)||actual!=expected.lod)return trace.reject();
+ for(unsigned chunk=0;chunk<expected.groups_read.size();++chunk){
+  unsigned pending=expected.groups_read[chunk];
+  while(pending){const unsigned bit=__builtin_ctz(pending),word=chunk*32+bit;pending&=pending-1;
+   unsigned groups=0;if(!trace.get(unit,0x144+word*4,groups)||groups!=expected.group_masks[word])return trace.reject();
+  }
+ }
+ return true;
+}
 struct Subset {
  std::array<Primitive,7> primitives{};
  std::array<std::uint16_t,16384> indices{};
- unsigned count=0,index_count=0;
+ unsigned count=0,index_count=0;Visibility visibility{};
+ bool same_submission(const Subset& other)const{
+  return count==other.count&&index_count==other.index_count&&visibility==other.visibility
+   &&std::equal(primitives.begin(),primitives.begin()+count,other.primitives.begin())
+   &&std::equal(indices.begin(),indices.begin()+index_count,other.indices.begin());
+ }
 };
 struct Buffer {std::uintptr_t resource=0,cpu=0,gpu=0;unsigned bytes=0;};
 bool buffer(std::uintptr_t resource,std::uintptr_t table,Buffer& out, fps_probe::Mesh trace={}){
@@ -188,19 +221,48 @@ bool resource(std::uintptr_t unit,Resource& r,std::uintptr_t command,fps_probe::
  }
  return true;
 }
-bool arm_tree(const Resource& r,std::array<bool,256>& result, fps_probe::Mesh trace={}){
- bool left=false,right=false;
- const auto* records=reinterpret_cast<const std::uint8_t*>(r.hierarchy);
+bool arm_tree(const Resource& r,std::array<std::uint8_t,256>& regions,fps_probe::Mesh trace={}){
+ std::array<std::uint8_t,256> map{};
+ std::array<std::array<std::uint8_t,3>,255> joints{};
+ if(!r.bone_count||r.bone_count>joints.size()||!trace.get(r.rmodel,0x160,map))return trace.reject();
+ for(unsigned j=0;j<r.bone_count;++j){
+  const auto id=trace.raw<std::array<std::uint8_t,3>>(reinterpret_cast<const void*>(r.hierarchy+j*24));
+  if(id[0]==255||map[id[0]]!=j||(id[0]==0)!=(id[1]==255)||(id[1]!=255&&id[1]>=r.bone_count))return false;
+  joints[j]=id;
+ }
+ auto has=[&](unsigned id){return map[id]<r.bone_count&&joints[map[id]][0]==id;};
+ constexpr unsigned parents[]{255,0,1,2,3,2,5,6,7,8,2,10,11,12,13};
+ for(unsigned id=0;id<15;++id){
+  if(!has(id)||(id&&joints[map[id]][1]!=map[parents[id]]))return false;
+ }
+ auto mirrors=[&](unsigned a,unsigned b){return joints[map[a]][2]==map[b]&&joints[map[b]][2]==map[a];};
+ for(unsigned id=5;id<=9;++id)if(!mirrors(id,id+5))return false;
+ // 63/65 share each elbow's parent and bind pivot. Other branches of the
+ // shoulder and upper arm include collar and torso surfaces on normal outfits.
+ if(map[63]!=255||map[65]!=255){
+  if(!has(63)||!has(65)||!mirrors(63,65))return false;
+  std::uintptr_t local=0;if(!trace.get(r.rmodel,0x80,local))return trace.reject();
+  for(unsigned side=0;side<2;++side){
+   const auto aux=map[side?65:63],elbow=map[side?12:7];
+   std::array<float,3> a{},b{};
+   if(joints[aux][1]!=joints[elbow][1]||!trace.get(local,aux*64+48,a)||!trace.get(local,elbow*64+48,b))return false;
+   for(unsigned k=0;k<3;++k)if(!std::isfinite(a[k])||a[k]!=b[k])return false;
+  }
+ }
  for(unsigned j=0;j<r.bone_count;++j){
   unsigned k=j;
   for(unsigned depth=0;k!=255;++depth){
-   if(k>=r.bone_count||depth>=r.bone_count)return trace.reject();
-   const unsigned id=trace.raw<std::uint8_t>(records+k*24);
-   if(id==5||id==10){result[j]=true;left|=id==5;right|=id==10;}
-   k=trace.raw<std::uint8_t>(records+k*24+1);
+   if(depth>=r.bone_count)return false;
+   const auto id=joints[k][0];
+   if(!regions[j]){
+    if(id==8||id==13)regions[j]=id==8?LeftHand:RightHand;
+    else if(id==7||id==12)regions[j]=id==7?LeftForearm:RightForearm;
+    else if(k==j&&(id==63||id==65))regions[j]=id==63?LeftForearm:RightForearm;
+   }
+   k=joints[k][1];
   }
  }
- return trace.check(left&&right);
+ return true;
 }
 struct Layout {unsigned hash,stride,count;Declaration declaration;const unsigned* descriptor;const char* name;const char* const* semantics;};
 bool named(std::uintptr_t ptr,const char* name, fps_probe::Mesh trace={}){
@@ -238,37 +300,63 @@ bool layout(std::uintptr_t manager,unsigned handle,Declaration& declaration,unsi
  }
  return trace.reject();
 }
-bool build(const Resource& r,std::uintptr_t manager,Subset& subset, fps_probe::Mesh trace={}){
- subset.count=subset.index_count=0;
- constexpr unsigned chris[]{1,2,155,156},sheva[]{7,8,17,18,43,44,45};
- const bool male=r.bone_count==130&&r.primitive_count==162;
- if(!male&&(r.bone_count!=147||r.primitive_count!=179))return trace.reject();
- std::array<bool,256> tree{};
- if(!arm_tree(r,tree,trace))return trace.reject();
- const auto* candidates=male?chris:sheva;
- const unsigned count=male?4:7;
- for(unsigned n=0;n<count;++n){
-  const auto i=candidates[n];Primitive descriptor{};
-  if(!trace.get(r.primitive,i*56,descriptor))return trace.reject();
-  auto* d=descriptor.data();const unsigned stride=d[10],first=load<unsigned>(d+12),vertices=load<std::uint16_t>(d+2);
+bool build(const Resource& r,std::uintptr_t manager,const re5::Matrix& view,const std::array<float,4>& bounds,Subset& subset,fps_probe::Mesh trace={}){
+ std::array<float,3> eye{};
+ for(unsigned i=0;i<3;++i)eye[i]=-((view.m[3][0]*view.m[i][0]+view.m[3][1]*view.m[i][1])+view.m[3][2]*view.m[i][2]);
+ subset.visibility={};auto& visible=subset.visibility;
+ subset.count=subset.index_count=0;unsigned count=0,indices=0,input=0;std::uint8_t witnesses=0;
+ auto reject=[&](unsigned line=__builtin_LINE()){
+  if(trace.detail){const std::array<unsigned,4> values{r.bone_count,r.primitive_count,count|(visible.lod<<16),witnesses};
+   trace.observe(fps_probe::Value,r.rmodel,sizeof(values),values.data(),line);}
+  return trace.reject(line);
+ };
+ std::array<std::uint8_t,256> regions{};
+ if(!arm_tree(r,regions,trace)||!lod_mask(r.model,eye,bounds,visible.lod,trace)||!visible.lod)return reject();
+ std::uintptr_t end=0;
+ if(!trace.get(r.rmodel,0xc0,end)||!r.envelopes||end<r.envelopes||(end-r.envelopes)%144
+  ||(end-r.envelopes)/144>4096||!trace.range(r.envelopes,end-r.envelopes))return reject();
+ auto cursor=r.envelopes;
+ // resource() qualified the entire native descriptor table and vertex buffers.
+ for(unsigned i=0;i<r.primitive_count;++i){
+  auto descriptor=trace.raw<Primitive>(reinterpret_cast<const void*>(r.primitive+i*56));
+  auto* d=descriptor.data();const unsigned ec=d[37];const auto ep=load<std::uintptr_t>(d+48);
+  if(ep!=cursor||ec>(end-cursor)/144)return reject();
+  cursor+=ec*144;
+  // DC1504..1544 applies the descriptor enable, live group, chosen LOD and pass.
+  if(!(load<std::uint16_t>(d)&1)||!(d[7]&visible.lod)||!(d[8]&1)||!ec)continue;
+  const unsigned group=load<unsigned>(d+4)&4095,word=group>>5;
+  const unsigned bit=1u<<(word&31);
+  if(!(visible.groups_read[word>>5]&bit)){
+   if(!trace.get(r.model,0x144+4*word,visible.group_masks[word]))return trace.reject();
+   visible.groups_read[word>>5]|=bit;
+  }
+  if(!(visible.group_masks[word]&(1u<<(group&31))))continue;
+  std::array<std::uint8_t,256> arm{};bool distal=false;
+  for(unsigned j=0;j<ec;++j){
+   const auto bone=trace.raw<unsigned>(reinterpret_cast<const void*>(ep+j*144));
+   if(bone>=r.bone_count)return reject();
+   arm[bone]=regions[bone];distal|=arm[bone]!=0;
+  }
+  if(!distal)continue;
+  const unsigned handle=load<unsigned>(d+20),hash=handle>>12;
+  if(hash!=0x0cb68&&hash!=0x14d40&&hash!=0xbb424)continue;
+  const unsigned stride=d[10],first=load<unsigned>(d+12),vertices=load<std::uint16_t>(d+2);
   const auto start=load<unsigned>(d+16),io=load<unsigned>(d+24),ic=load<unsigned>(d+28);
-  const auto ep=load<std::uintptr_t>(d+48);const unsigned ec=d[37];
   Declaration dec;
-  if(!(d[7]&1)||(d[11]&63)!=4||load<unsigned>(d+32)!=0||!layout(manager,load<unsigned>(d+20),dec,stride,trace)
-   ||!ec||ec>r.bone_count||ep<r.envelopes||(ep-r.envelopes)%144||!trace.range(ep,ec*144)
-   ||start>r.vertex.bytes||first>(r.vertex.bytes-start)/stride||io>r.index.bytes/2||ic>r.index.bytes/2-io)return trace.reject();
-  const auto vertex_offset=start+first*stride;std::array<std::uint8_t,256> arm{};
-  for(unsigned j=0;j<ec;++j){unsigned bone=0;if(!trace.get(ep,j*144,bone)||bone>=r.bone_count)return trace.reject();arm[bone]=tree[bone];}
+  if((d[11]&63)!=4||load<unsigned>(d+32)!=0||!layout(manager,handle,dec,stride,trace)
+   ||start>r.vertex.bytes||first>(r.vertex.bytes-start)/stride||io>r.index.bytes/2||ic>r.index.bytes/2-io||ic>32768-input)return reject();
+  input+=ic;
+  const auto vertex_offset=start+first*stride;
   SkinStrip strip{reinterpret_cast<const std::uint8_t*>(r.vertex.cpu+vertex_offset),r.vertex.bytes-vertex_offset,stride,first,vertices,dec,
    reinterpret_cast<const std::uint16_t*>(r.index.cpu)+io,ic,r.bone_count,arm.data()};
-  unsigned written=0;
-  if(!partition(strip,subset.indices.data()+subset.index_count,subset.indices.size()-subset.index_count,written))return trace.reject();
-  if(!male&&i==43){if(written)return trace.reject();continue;}
-  if(!written)return trace.reject();
-  d[11]=(d[11]&0xc0)|3;
-  std::memcpy(d+24,&subset.index_count,4);std::memcpy(d+28,&written,4);
-  subset.primitives[subset.count++]=descriptor;subset.index_count+=written;
+  unsigned written=0;std::uint8_t evidence=0;
+  if(!partition(strip,subset.indices.data()+indices,subset.indices.size()-indices,written,&evidence))return reject();
+  if(!written)continue;
+  if(count==subset.primitives.size())return reject();
+  d[11]=(d[11]&0xc0)|3;std::memcpy(d+24,&indices,4);std::memcpy(d+28,&written,4);
+  subset.primitives[count++]=descriptor;indices+=written;witnesses|=evidence;
  }
- return true;
+ if(cursor!=end||witnesses!=(LeftForearm|LeftHand|RightForearm|RightHand))return reject();
+ subset.count=count;subset.index_count=indices;return true;
 }
 }

@@ -10,8 +10,8 @@
 
 namespace re4 {
 enum class InstallerPage { Home, Controls, Diagnostics, Updates, Mapping, MappingTargets, Graphics, ControlGroup, GyroTest, Game, CharacterAppearance, LocalUpdate };
-enum class UiEvent { Up,Down,Left,Right,Confirm,Back,Exit,QuickInstall,QuickOverlay,QuickDisable,Calibrate,ResetPreview,PreviousGame,NextGame,OpenGyroTest };
-enum class InstallerAction { None,InstallGame,InstallOverlay,DisableGame,SaveSettings,Exit,Calibrate,ResetPreview,CheckUpdates,InstallUpdate,CancelUpdate,
+enum class UiEvent { Up,Down,Left,Right,Confirm,Back,Exit,QuickInstall,QuickDisable,Calibrate,ResetPreview,PreviousGame,NextGame,OpenGyroTest };
+enum class InstallerAction { None,InstallGame,DisableGame=3,SaveSettings,Exit,Calibrate,ResetPreview,CheckUpdates,InstallUpdate,CancelUpdate,
     DefaultControls,CustomControls,DefaultGraphics,CustomGraphics,RE6Controls,SaveRe6Graphics,QualityGraphics,SaveGyroTest,StartLocalUpdate,StopLocalUpdate };
 enum class InstallerStatus { Ready,Saved,Installed,OverlayInstalled,Disabled,GameRunning,Conflict,Failed,Calibrating,Calibrated,NoSensor };
 struct DiagnosticSnapshot {
@@ -20,7 +20,7 @@ struct DiagnosticSnapshot {
     float raw[4]{},processed[4]{},gyro_rate[3]{},gyro_preview[2]{};
 };
 struct HomeItem {Bilingual label,help;};
-const std::array<HomeItem,10>& installer_home_items();
+const std::array<HomeItem,9>& installer_home_items();
 class InstallerModel {
     struct GameHomeState {
         unsigned selected=0;

@@ -68,6 +68,29 @@ def graphics_permissions(original):
     return result
 
 
+def stage_layout(stage):
+    """Keep ABI1 at offset zero and append immutable version metadata."""
+    linker=Path(stage)/'misc/link.ld'
+    text=linker.read_text(encoding='utf-8')
+    original='  .data : {\n    *(.data .data.*)\n  } :data'
+    if text.count(original)!=1:
+        raise ValueError('Unexpected RE6 writable-data linker revision')
+    replacement='''  .data : {
+    __re6_control_start__ = .;
+    KEEP(*(.data.re6controls))
+    __re6_control_end__ = .;
+    ASSERT(__re6_control_end__ - __re6_control_start__ == 128, "RE6 IPC ABI1 size changed");
+    __re6_version_start__ = .;
+    KEEP(*(.data.re6version))
+    __re6_version_end__ = .;
+    ASSERT(__re6_version_start__ - __re6_control_start__ == 128, "RE6 module version offset changed");
+    ASSERT(__re6_version_end__ - __re6_version_start__ == 40, "RE6 module version size changed");
+    . = ALIGN(16);
+    *(.data .data.*)
+  } :data'''
+    linker.write_text(text.replace(original,replacement,1),encoding='utf-8')
+
+
 def build(root, sdk, run):
     """Entry point for build.py module_re6(); return the generated ExeFS path."""
     root, sdk = Path(root).resolve(), Path(sdk).resolve()
@@ -87,6 +110,7 @@ def build(root, sdk, run):
     shutil.copy2(root / 'source/re6/module.cpp', stage / 'source/program/main.cpp')
     core=stage/'source/re6-core';core.mkdir(exist_ok=True)
     shutil.copy2(root/'source/re6/settings.cpp',core/'settings.cpp')
+    stage_layout(stage)
     # SDK6.6 uses the upstream0xD0 ModuleObject with soname+B8/NROsize+C0.
     # Retain manual lookup, unlike the isolated RE4 SDK5 staging compatibility.
     loader = (stage / 'source/rtld/ModuleObject.hpp').read_text(encoding='utf-8')

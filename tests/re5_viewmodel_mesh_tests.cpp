@@ -34,6 +34,10 @@ int main(){
  invalid=strip;invalid.bytes--;assert(!partition(invalid,out.data(),32,used));
  invalid=strip;invalid.first=11;assert(!partition(invalid,out.data(),32,used));
  vertices[3*28+17]=4;assert(!partition(strip,out.data(),32,used));vertices[3*28+17]=0;
+ // A triangle spanning the two arms is never a forearm surface.
+ arm[2]=4;
+ assert(partition(strip,out.data(),out.size(),used)&&used==9);
+ arm[2]=0;
  const std::int16_t nearly_full=32766;std::memcpy(vertices.data()+6,&nearly_full,2);
  assert(partition(strip,out.data(),32,used)&&used==9);
  const std::uint16_t smallest=1;std::memcpy(vertices.data()+24,&smallest,2); // Explicit half denormal belongs to torso.

@@ -26,7 +26,7 @@ inline void write_camera_matrices(A payload,const M& view,const M& projection){
 }
 inline A item=0,ring=0,arena=0,command=0,body=0,weapon=0,body_model=0,gun_model=0;
 inline A source_vertices=0,source_indices=0,ring_object=0;
-inline unsigned used=0,index_used=0,sets=0,draws=0,prepares=0,scopes=0;inline bool deny_indices=false;
+inline unsigned used=0,index_used=0,sets=0,draws=0,prepares=0,scopes=0,expected_lod=1;inline bool late_hide_group=false;inline bool deny_indices=false;
 inline M current_view{},saved_view{},saved_projection{};inline std::vector<std::uint8_t> saved_state;inline bool fail_camera=false;inline re5::Viewport current_rect{};inline float current_distance=0;
 inline std::vector<re5::ScreenPoint> points;
 struct QueuedMesh {A indices,matrices;std::array<std::uint16_t,3> triangle;M camera;};
@@ -46,20 +46,22 @@ inline void setview(A cmd,const M* v,const M* p,const re5::Viewport* rect,float 
  assert(cursor%256==0&&end-cursor>=768);put(cmd,0x28,cursor+768);
  put(cmd,0x1a20,cursor);put(cmd,0x19f0,fail_camera?A(0):cursor+256);
  write_camera_matrices(cursor+256,*v,*p);put(cursor+256,0x5c,d);
+ const auto inverse=get<M>(cursor+256,0xb0);put(cmd,0x264,std::array<float,3>{inverse.m[3][0],inverse.m[3][1],inverse.m[3][2]});
+ if(late_hide_group)put(body,0x144,0u);
 }
 inline void draw(A model,A cmd,A rmodel,A materials,const float* bounds,unsigned mask,unsigned state){
  assert(scopes==2&&cmd==command&&materials==get<A>(model,0x128)&&mask==63&&state==0x243&&bounds[3]==0);
  if(model==body){
   assert(rmodel!=body_model&&get<A>(rmodel,0xd0)==ring_object&&get<A>(rmodel,0xd8)==source_vertices);
-  const auto count=get<unsigned>(rmodel,0x98);assert(count==4||count==6);
+  const auto count=get<unsigned>(rmodel,0x98);assert(count==4);
   const auto prim=get<A>(rmodel,0x90),indices=ring+2*get<unsigned>(prim,24),matrices=get<A>(cmd,0x19f0);
   queued.push_back({indices,matrices,get<std::array<std::uint16_t,3>>(indices,0),get<M>(matrices,0x70)});
-  for(unsigned i=0;i<count;++i){const auto at=prim+i*56;assert((get<std::uint8_t>(at,11)&63)==3);
+  for(unsigned i=0;i<count;++i){const auto at=prim+i*56;assert((get<std::uint8_t>(at,11)&63)==3&&get<std::uint8_t>(at,7)==expected_lod);
    const auto off=get<unsigned>(at,24);assert(get<unsigned>(at,28)==3);
-   assert(get<std::uint16_t>(ring,off*2)==0&&get<std::uint16_t>(ring,off*2+2)==1&&get<std::uint16_t>(ring,off*2+4)==2);
+   assert(get<std::uint16_t>(ring,off*2)==3*i&&get<std::uint16_t>(ring,off*2+2)==3*i+1&&get<std::uint16_t>(ring,off*2+4)==3*i+2);
   }
  }else{assert(model==weapon&&rmodel==gun_model);const auto bones=get<A>(weapon,0x8c8);
-  const auto matrix=get<M>(bones,0xc0+0x20);float locator[]{matrix.m[3][0],matrix.m[3][1],matrix.m[3][2]};
+  const auto matrix=get<M>(bones,get<std::uint8_t>(rmodel,0x160+100)*0xc0+0x20);float locator[]{matrix.m[3][0],matrix.m[3][1],matrix.m[3][2]};
   re5::ScreenPoint point{};assert(re5::project(current_view,saved_projection,locator,current_rect,point));points.push_back(point);
  }
  put(cmd,0x5000,A(0xfd11));++draws;
@@ -93,21 +95,30 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  put(actor,0x3638,8u);put(actor,0x363c,9u);
  put(main_base,0x1cf9de0+0x90,Vec{1,1,1});put(main_base,0x1cf9de0+0xa0,Vec{1,1,1});
  auto model=[&](A unit,bool local){
-  const unsigned n=local?(player?147:130):2,meshes=local?(player?179:162):1;
+  const unsigned n=local?(player?147:130):13,meshes=local?(player?188:168):1;
   const auto table=storage.make(0x130),rmodel=storage.make(0x2b0),records=storage.make(n*24),inverse=storage.make(n*64),bones=storage.make(n*0xc0);
-  const auto primitives=storage.make(meshes*56),env=storage.make(2*144),materials=storage.make(16),material=storage.make(0x160);
-  const auto vertex=buffer(0x1cc4940,4*28),indices=buffer(0x1cc4420,8);
+  const auto primitives=storage.make(meshes*56),env=storage.make(meshes*144),materials=storage.make(16),material=storage.make(0x160);
+  const auto vertex=buffer(0x1cc4940,12*28),indices=buffer(0x1cc4420,12*2);
   const auto ib=get<A>(indices,0x20),vb=get<A>(vertex,0x20);
-  put(ib,0,std::array<std::uint16_t,4>{0,1,2,3});
-  for(unsigned i=0;i<4;++i){put(vb,i*28+6,std::int16_t(32767));put(vb,i*28+16,std::uint8_t(i==3?0:i==1?2:1));}
-  put(env,0,1u);put(env,144,2u);
-  for(unsigned i=0;i<meshes;++i){const auto a=primitives+i*56;put(a,0,std::uint16_t(0xffff));put(a,2,std::uint16_t(4));put(a,4,1u<<24);put(a,8,std::uint16_t(1));put(a,10,std::uint8_t(28));put(a,11,std::uint8_t(4));put(a,20,0x14d40003u);put(a,28,4u);put(a,37,std::uint8_t(2));put(a,48,env);}
-  if(local&&player){const auto zero=storage.make(144);put(primitives+43*56,37,std::uint8_t(1));put(primitives+43*56,48,env);put(primitives+43*56,28,2u);(void)zero;}
+  // Four native visible rows contribute one elbow or hand triangle per side.
+  // Most rows are torso, and adjacent native layers include an unused layout.
+  const unsigned groups[]{8,4,10,11};
+  for(unsigned i=0;i<12;++i){put(ib,2*i,std::uint16_t(i));put(vb,i*28+6,std::int16_t(32767));put(vb,i*28+16,std::uint8_t(groups[i/3]));}
+  for(unsigned i=0;i<meshes;++i){
+   const auto a=primitives+i*56;put(a,0,std::uint16_t(0xffff));put(a,2,std::uint16_t(12));put(a,4,1u<<24);
+   put(a,8,std::uint16_t(1));put(a,10,std::uint8_t(28));put(a,11,std::uint8_t(4));put(a,20,0x14d40003u);put(a,28,3u);
+   put(a,37,std::uint8_t(1));put(a,48,env+i*144);put(env,i*144,6u);
+  }
+  for(unsigned i=0;i<4&&local;++i)for(unsigned lod=0;lod<3;++lod){
+   const unsigned j=20+i*13+lod;put(env,j*144,groups[i]);put(primitives+j*56,24,3*i);put(primitives+j*56,4,(1u<<lod)<<24);
+  }
+  if(local){put(env,144,8u);put(primitives+56,0,std::uint16_t(0x1020));
+   put(env,2*144,8u);put(primitives+2*56,4,8u<<24);put(env,3*144,8u);put(primitives+3*56,20,0xaaa00003u);}
   put(unit,0,table);put(table,0x100,main_base+re5::profile::offset<0xdc1990>());put(table,0x108,main_base+re5::profile::offset<0xdc11b0>());
   put(table,0x118,main_base+re5::profile::offset<0xc1ff0>());put(table,0x120,main_base+re5::profile::offset<0xc2000>());
   const auto binds=storage.make(n*64);for(unsigned i=0;i<n;++i)put(binds,i*64,identity());put(rmodel,0x80,binds);
   put(unit,0x118,rmodel);put(unit,0x128,materials);put(unit,0x130,1u);put(unit,0x8c0,n);put(unit,0x8c8,bones);put(unit,0x8d0,rmodel+0x160);put(unit,0x155c,((n+11)/12<<24)|(local?0u:1u));
-  put(rmodel,0x70,records);put(rmodel,0x78,n);put(rmodel,0x88,inverse);put(rmodel,0x90,primitives);put(rmodel,0x98,meshes);put(rmodel,0xa0,env);put(rmodel,0xac,1u);
+  put(rmodel,0x70,records);put(rmodel,0x78,n);put(rmodel,0x88,inverse);put(rmodel,0x90,primitives);put(rmodel,0x98,meshes);put(rmodel,0xa0,env);put(rmodel,0xc0,env+meshes*144);put(rmodel,0xac,1u);
   put(rmodel,0xd0,indices);put(rmodel,0xd8,vertex);put(materials,0,material);
   // The authored standard materials on the default player meshes have ordinary
   // shader parameters and four disabled optional technique slots.
@@ -116,11 +127,15 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   put(material,0x140,1.f);put(material,0x50,param);put(material,0x1c,1u);put(material,0xb8,order);put(material,0xd4,1u);
   put(param,0,(3u<<20)|1u);put(param,8,storage.make(64));
   std::memset(reinterpret_cast<void*>(rmodel+0x160),255,256);
-  for(unsigned i=0;i<n;++i){put(inverse,i*64,identity());put(bones,i*0xc0+0x20,identity());put(records,i*24,std::uint8_t(i==1?5:i==2?10:0));put(records,i*24+1,std::uint8_t(i==0?255:0));}
+  for(unsigned i=0;i<n;++i){put(inverse,i*64,identity());put(bones,i*0xc0+0x20,identity());put(records,i*24,std::uint8_t(i));put(records,i*24+1,std::uint8_t(i==0?255:0));put(records,i*24+2,std::uint8_t(i));put(rmodel,0x160+i,std::uint8_t(i));}
   if(local){
-   source_vertices=vertex;source_indices=indices;for(auto logical:{4u,56u,57u})put(rmodel,0x160+logical,std::uint8_t(3));
-   const std::uint8_t ids[]{0,5,10,4,8,1,2,6,7,11,12,13,9,14};const std::uint8_t parents[]{255,6,6,6,8,0,5,1,7,2,9,10,4,11};
+   put(unit,0x144,1u);put(unit,0x138,std::uint64_t(1)<<41); // native group 0 and LOD0
+   source_vertices=vertex;source_indices=indices;for(auto logical:{56u,57u})put(bones,logical*0xc0+0x50,Vec{0,170,0});
+   const std::uint8_t ids[]{0,5,10,4,8,1,2,6,7,11,12,13,9,14,3};const std::uint8_t parents[]{255,6,6,14,8,0,5,1,7,2,9,10,4,11,6};
    for(unsigned j=0;j<std::size(ids);++j){put(records,j*24,ids[j]);put(records,j*24+1,parents[j]);put(rmodel,0x160+ids[j],std::uint8_t(j));put(bones,j*0xc0+0xa3,ids[j]);}
+   for(const auto& pair:{std::pair<unsigned,unsigned>{1,2},{7,9},{8,10},{4,11},{12,13},{63,65}}){
+    put(records,pair.first*24+2,std::uint8_t(pair.second));put(records,pair.second*24+2,std::uint8_t(pair.first));}
+   put(records,63*24+1,std::uint8_t(7));put(records,65*24+1,std::uint8_t(9));
    put(bones,3*0xc0+0x50,Vec{0,170,0});
   }else{
    put(rmodel,0x160+100,std::uint8_t(1));const auto actual=re5::profile::selected_build==re5::profile::Build::Legacy?0x7e8ee0u:0x7e9260u;
@@ -203,20 +218,118 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  fps::CameraSample accepted;assert(fps::awaiting(pass,accepted));fps::Camera optics;assert(fps::camera(command,optics));assert(fps::camera_synced(accepted,optics));
  const auto before_view=current_view;scene(true);scene(false);assert(draws==2&&sets==2&&get<A>(command,0x5000)==0x5a33&&prepares==2&&points.size()==1&&!std::memcmp(&current_view,&before_view,sizeof(M)));
  fps_mesh::Resource local{},held{};assert(fps_mesh::resource(actor,local,command));assert(fps_mesh::resource(weapon,held,command));
- fps_mesh::Subset checked{};assert(fps_mesh::build(local,shaders,checked));fps::Bore reference;A desc=0;assert(fps::descriptor(held.table,desc));
+ fps_mesh::Subset checked{};assert(fps_mesh::build(local,shaders,queued.back().camera,{},checked));fps::Bore reference;A desc=0;assert(fps::descriptor(held.table,desc));
  unsigned joint=255;M joint_bind{};assert(fps::bind(held,100,joint_bind,joint));assert(fps::bind(local,8,joint_bind,joint));
  assert(fps::affine(get<M>(pass.weapon,0x90)));assert(fps::affine(get<M>(pass.actor,0xd0)));assert(fps::bore(pass,local,held,reference));
  assert(std::fabs(points.back().x-1024)<.02f&&std::fabs(points.back().y-(current_rect.top+306))<.02f);
  const auto native_reads=sets;scene(true);assert(draws==2&&sets==native_reads&&get<A>(command,0x19f0)!=payload);scene(false);
+ // A second visit may reuse only the exact submitted descriptors and indices.
+ // All changes below retain the four anatomical witnesses and native LOD.
+ const auto repeat_rows=get<A>(body_model,0x90),repeat_indices=get<A>(source_indices,0x20);
+ auto repeat_handoff=[&](){
+  const auto rendered=draws,view_sets=sets;
+  scene(true);assert(get<A>(command,0x19f0)==payload&&draws==rendered&&sets==view_sets);scene(false);
+ };
+ auto original_pair=[&](){
+  const auto rendered=draws;sample(1);scene(true);assert(draws==rendered+2);scene(false);
+ };
+ put(repeat_rows+56,0,std::uint16_t(0xffff));repeat_handoff();put(repeat_rows+56,0,std::uint16_t(0x1020));
+ original_pair();
+ put(repeat_rows+20*56,0,std::uint16_t(0xfffd));repeat_handoff();put(repeat_rows+20*56,0,std::uint16_t(0xffff));
+ original_pair();
+ put(repeat_indices,0,std::uint16_t(1));put(repeat_indices,2,std::uint16_t(0));repeat_handoff();
+ put(repeat_indices,0,std::uint16_t(0));put(repeat_indices,2,std::uint16_t(1));
+
+ // Stock WP02 has two logical-zero entries and model-index path 5 -> 1 -> 0.
+ // Its skin palette normalizes positions. Only the authored local matrices are
+ // in the same model space as the animated weapon locator used by the draw.
+ {
+  const auto joints=get<A>(gun_model,0x70),local=get<A>(gun_model,0x80),skin_bind=get<A>(gun_model,0x88),live=get<A>(weapon,0x8c8);
+  const auto saved_records=get<std::array<std::uint8_t,13*24>>(joints,0);const auto saved_map=get<std::array<std::uint8_t,256>>(gun_model,0x160);
+  const std::uint8_t logical[]{0,0,2,3,101,100,103,4,5,1,102,7,6},parent[]{255,0,1,1,1,1,5,1,7,1,1,1,1};
+  for(unsigned j=0;j<13;++j){put(joints,j*24,logical[j]);put(joints,j*24+1,parent[j]);put(gun_model,0x160+logical[j],std::uint8_t(j));}
+  auto authored=identity(),compressed=identity();
+  const Vec locator{-27.46375846862793f,-2.493062973022461f,3.66866397857666f};
+  const Vec offset{-3.280855178833008f,-2.093459129333496f,-10.530241012573242f};
+  for(unsigned i=0;i<3;++i){authored.m[3][i]=locator[i];compressed.m[i][i]=41.33935546875f;compressed.m[3][i]=offset[i];}
+  put(local,5*64,authored);put(skin_bind,5*64,compressed);
+  authored.m[3][0]+=19;put(live,5*0xc0+0x20,authored);
+  look_direction={-1,0,0};put(main_base,0x1d0f6b0+0x94,0u);
+  sample(0x1f);scene(true);scene(false);
+  assert(std::fabs(points.back().x-1024.f)<.03f&&std::fabs(points.back().y-(current_rect.top+306.f))<.03f);
+  for(unsigned n=0;n<14;++n){sample(0x1c);scene(true);scene(false);}
+  assert(std::fabs(points.back().x-640.f)<.03f&&std::fabs(points.back().y-(current_rect.top+180.f))<.03f);
+  float front[]{authored.m[3][0]-750,authored.m[3][1],authored.m[3][2]};re5::ScreenPoint end{};
+  assert(re5::project(queued.back().camera,saved_projection,front,current_rect,end)&&std::fabs(end.x-640.f)<.03f&&std::fabs(end.y-(current_rect.top+180.f))<.03f);
+  assert(rays[player].endpoint[0]==hit[0]&&rays[player].endpoint[1]==hit[1]&&rays[player].endpoint[2]==hit[2]);
+  look_direction={0,0,-1};put(main_base,0x1d0f6b0+0x94,2u);
+  put(joints,1*24+1,std::uint8_t(5));native_handoff(1);
+  put(joints,1*24+1,std::uint8_t(42));native_handoff(1);
+  put(joints,24+1,std::uint8_t(0));auto invalid=get<M>(local,5*64);invalid.m[3][1]=std::numeric_limits<float>::quiet_NaN();
+  put(local,5*64,invalid);native_handoff(1);put(local,5*64+48,locator);
+  const auto map_copy=storage.make(256);put(map_copy,0,get<std::array<std::uint8_t,256>>(gun_model,0x160));put(map_copy,100,std::uint8_t(6));
+  put(weapon,0x8d0,map_copy);native_handoff(1);put(weapon,0x8d0,gun_model+0x160);
+
+  // A rotated physical parent rotates its child's local translation.
+  M parent_bind=identity();parent_bind.m[0][0]=0;parent_bind.m[0][2]=-1;parent_bind.m[2][0]=1;parent_bind.m[2][2]=0;
+  parent_bind.m[3][1]=4;put(local,64,parent_bind);put(joints,24+1,std::uint8_t(0));
+  unsigned selected=255;M reference{};assert(fps::bind(held,100,reference,selected)&&selected==5);
+  assert(std::fabs(reference.m[3][0]-locator[2])<.001f&&std::fabs(reference.m[3][1]-(locator[1]+4))<.001f&&std::fabs(reference.m[3][2]+locator[0])<.001f);
+  put(local,64,identity());put(local,5*64,identity());put(skin_bind,5*64,identity());
+  put(joints,0,saved_records);put(gun_model,0x160,saved_map);
+ }
  // The base constructor's transient table shares the scene virtual. Only the
  // completed concrete singleton owns this identified scene/worker lifetime.
  for(const A wrong_table:{main_base+0x1cd4560,main_base+0x1aab7c8}){
   put(core,0,wrong_table);native_handoff(1);
  }
  put(core,0,main_base+0x1aab7c0);
+ const auto arm_rows=get<A>(body_model,0x90),hand_row=arm_rows+59*56,arm_env=get<A>(body_model,0xa0);
+ const auto joint_records=get<A>(body_model,0x70),local_binds=get<A>(body_model,0x80);
+ auto anatomy_handoff=[&](){
+  const auto frame_used=get<unsigned>(renderer,0x6f610),ring_used=get<unsigned>(renderer,0x106f684);
+  native_handoff(1);assert(get<unsigned>(renderer,0x6f610)==frame_used&&get<unsigned>(renderer,0x106f684)==ring_used);
+ };
+ put(hand_row,8,std::uint16_t(0));anatomy_handoff();put(hand_row,8,std::uint16_t(1));
+ put(hand_row,4,(1u<<24)|1u);anatomy_handoff();put(hand_row,4,1u<<24);
+ put(hand_row,20,0xaaa00003u);anatomy_handoff();put(hand_row,20,0x14d40003u);
+ put(hand_row,0,std::uint16_t(0x1020));anatomy_handoff();put(hand_row,0,std::uint16_t(0xffff));
+ put(get<A>(source_vertices,0x20),11*28+16,std::uint8_t(3));anatomy_handoff();put(get<A>(source_vertices,0x20),11*28+16,std::uint8_t(11));
+ put(joint_records,17*24+1,std::uint8_t(17));anatomy_handoff();put(joint_records,17*24+1,std::uint8_t(0));
+ put(joint_records,1*24+2,std::uint8_t(1));anatomy_handoff();put(joint_records,1*24+2,std::uint8_t(2));
+ put(local_binds,63*64+48,1.f);anatomy_handoff();put(local_binds,63*64+48,0.f);
+ const auto end_envelopes=get<A>(body_model,0xc0);
+ put(body_model,0xc0,end_envelopes-144);anatomy_handoff();put(body_model,0xc0,end_envelopes);
+ for(unsigned j=90;j<=93;++j)put(arm_env,j*144,8u);
+ anatomy_handoff();for(unsigned j=90;j<=93;++j)put(arm_env,j*144,6u);
  auto material_draw=[&](){
   const auto before=draws;sample(1);scene(true);assert(draws==before+2&&get<A>(command,0x19f0)!=payload);scene(false);
  };
+ for(unsigned lod:{2u,4u}){
+  put(actor,0x138,std::uint64_t(lod)<<41);expected_lod=lod;material_draw();
+ }
+ put(actor,0x138,std::uint64_t(15)<<41);
+ for(unsigned lod:{1u,2u,4u}){
+  put(actor,0x190,lod==4?-1.f:1000000.f);put(actor,0x194,lod==1?1000000.f:-1.f);expected_lod=lod;material_draw();
+ }
+ // Exercise the native, noncontracted distance rounding in an installed scene.
+ // Scaling by a power of two keeps the original rounding difference exact.
+ {
+  const Vec delta{0x1.74e892p+3f*64,0x1.bfc3f4p+0f*64,0x1.028e8cp+4f*64};
+  const auto presentation=get<M>(queued.back().matrices,0xb0);
+  std::array<float,4> bounds{};
+  for(unsigned i=0;i<3;++i){
+   const float eye=presentation.m[3][i];
+   bounds[i]=eye+delta[i];
+   if(bounds[i]-eye!=delta[i])bounds[i]=eye-delta[i];
+   assert(std::fabs(bounds[i]-eye)==delta[i]);
+  }
+  const auto original_bounds=get<std::array<float,4>>(actor,0x4d0);put(actor,0x4d0,bounds);
+  put(actor,0x190,1279.f);put(actor,0x194,0.f);expected_lod=4;material_draw();put(actor,0x4d0,original_bounds);
+ }
+ put(actor,0x138,std::uint64_t(1)<<41);expected_lod=1;
+ sample(1);const auto before_late_mask=draws;late_hide_group=true;scene(true);late_hide_group=false;
+ assert(draws==before_late_mask&&get<A>(command,0x19f0)==payload);scene(false);put(actor,0x144,1u);
  // A complete, unused second material is legal. Preparation visits both.
  put(weapon,0x130,2u);put(gun_model,0xac,2u);put(material_list,8,get<A>(get<A>(actor,0x128),0));material_draw();
  put(weapon,0x130,1u);put(gun_model,0xac,1u);put(material_list,8,A(0));
@@ -394,7 +507,7 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   const A owner=change<=1?weapon:change==5?motion:change==6?bank:change==7?ready:actor;
   const unsigned field=change==0?0x118u:change==1?0x8c8u:change==2?0x15d0u:change==3?0x2570u:change==4?0x8c8u:change==5?0x70u:change==6?8+0x1au*8:0u;
   const auto original=get<A>(owner,field);
-  const unsigned bytes=change==0?0x2b0u:change==1?2*0xc0u:change==2?0x80u:change==3?0x180u:change==4?14*0xc0u:change==5?8+64*8u:0x60u;
+  const unsigned bytes=change==0?0x2b0u:change==1?13*0xc0u:change==2?0x80u:change==3?0x180u:change==4?14*0xc0u:change==5?8+64*8u:0x60u;
   const A replacement=storage.make(bytes);std::memcpy(reinterpret_cast<void*>(replacement),reinterpret_cast<const void*>(original),bytes);
   put(owner,field,replacement);if(change==2){put(weapon,0x15b0,replacement);put(weapon,0x15b8,replacement);}
   re5::Matrix optical{},projector{};
@@ -433,10 +546,10 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  {
   const auto prior_hit=hit,prior_origin=ray_origin;
   const auto root_track=get<re5::GaitValue>(channels,0x48);const auto joint=get<A>(weapon,0x8c8)+0xc0+0x20;
-  const auto inverse=get<A>(gun_model,0x88)+sizeof(M),attachment=main_base+0x1cf9de0+0x10+player*0x40;
-  const auto prior_bind=get<M>(inverse,0),prior_pose=get<M>(joint,0);const auto prior_grip=get<Vec>(attachment,0);
+  const auto local=get<A>(gun_model,0x80)+sizeof(M),attachment=main_base+0x1cf9de0+0x10+player*0x40;
+  const auto prior_bind=get<M>(local,0),prior_pose=get<M>(joint,0);const auto prior_grip=get<Vec>(attachment,0);
   const Vec pivot{0,170,0};put(channels,0x48,re5::GaitValue{0,170,0,0});
-  put(attachment,0,Vec{0,0,-10});M inverse_locator=identity();inverse_locator.m[3][2]=24;put(inverse,0,inverse_locator);
+  put(attachment,0,Vec{0,0,-10});M locator=identity();locator.m[3][2]=-24;put(local,0,locator);
   auto direction=[](float yaw,float pitch)->Vec{return {-std::sin(yaw)*std::cos(pitch),std::sin(pitch),-std::cos(yaw)*std::cos(pitch)};};
   auto along=[](Vec point,const Vec& direction,float d){for(unsigned i=0;i<3;++i)point[i]+=d*direction[i];return point;};
   auto pose=[&](float yaw,float pitch,Vec origin){
@@ -505,7 +618,7 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
    if(raising)assert(centered(points.back()));else assert(corner());
   }
   actor_heading=0;look_direction={0,0,-1};hit=prior_hit;ray_origin=prior_origin;
-  put(channels,0x48,root_track);put(joint,0,prior_pose);put(inverse,0,prior_bind);put(attachment,0,prior_grip);
+  put(channels,0x48,root_track);put(joint,0,prior_pose);put(local,0,prior_bind);put(attachment,0,prior_grip);
  }
  native_gui[player]=saved_gui;put(main_base,0x1cd9fc0,saved_hud_slot);
  first_person_verified=false;settings.players[player].free_camera=true;
@@ -555,7 +668,13 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   &&failure.reserved[2]==2&&failure.reserved[3]&&failure.reserved[4]==1);
  assert(get<A>(detail,0)==instance+0xd4&&get<std::uint64_t>(detail,8)==4&&get<unsigned>(detail,16)==4097&&get<A>(detail,32)==command
   &&get<A>(detail,40)==item&&get<A>(detail,48)==weapon&&get<unsigned>(detail,56)==player);
- put(instance,0xd4,1u);sample(1);scene(true);scene(false);
+ put(instance,0xd4,1u);put(hand_row,8,std::uint16_t(0));sample(1);scene(true);scene(false);
+ failure=decision(probe.last_failure);
+ assert(failure.reason==30&&failure.reserved[0]==2&&failure.reserved[4]==fps_probe::Value
+  &&get<A>(detail,0)==body_model&&get<std::uint64_t>(detail,8)==16
+  &&get<unsigned>(detail,16)==get<unsigned>(body_model,0x78)&&get<unsigned>(detail,20)==get<unsigned>(body_model,0x98)
+  &&get<unsigned>(detail,24)==((1u<<16)|3)&&get<unsigned>(detail,28)==7);
+ put(hand_row,8,std::uint16_t(1));sample(1);scene(true);scene(false);
  const auto success=decision(probe.last_success);assert(draws==before_reject+2&&probe.reasons[31]==1&&success.stage==3&&success.reason==31
   &&success.actor==actor&&success.camera==camera&&success.input_frame==player_runtime[player].frame.frame
   &&get<unsigned>(reinterpret_cast<A>(success.expected_world.data()),56)==player);

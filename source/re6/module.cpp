@@ -1,6 +1,7 @@
 // RE6 opt-in graphics adapter. Exact native guards keep unsupported builds disabled.
 // Exact build/instruction checks precede every trampoline installation.
 #include "lib.hpp"
+#include "re4/module_version.hpp"
 #include "nn/fs.hpp"
 #include "re6/profile.hpp"
 #include "re6/shared.hpp"
@@ -12,6 +13,8 @@ namespace {
 std::atomic<std::uint64_t> graphics_frames{0};
 std::atomic<bool> graphics_active{false};
 __attribute__((used,section(".data.re6controls"))) volatile re6::SharedControl graphics_control{};
+__attribute__((used,section(".data.re6version"),aligned(8))) const re4::ModuleVersionRecord module_version_record=
+    re4::make_module_version_record(6,re4::kVersion);
 re6::Settings graphics_settings;
 std::uint32_t graphics_sequence=0;
 std::atomic_flag graphics_settings_guard=ATOMIC_FLAG_INIT;

@@ -20,7 +20,7 @@ void review_regressions(){
  InstallerModel m;m.settings.turn_gain=.4f;m.re6_settings.texture_filtering=re6::TextureFilter::Af4x;
  m.handle(UiEvent::NextGame);
  for(unsigned player=0;player<2;++player){
-  if(m.re5_player!=player){m.page=InstallerPage::Home;m.selected=6;m.handle(UiEvent::Confirm);}
+  if(m.re5_player!=player){m.page=InstallerPage::Home;m.selected=5;m.handle(UiEvent::Confirm);}
   for(bool reset:{false,true}){
    m.page=InstallerPage::ControlGroup;m.control_group=ControlGroup::Gyro;m.selected=1;
    m.settings.gyro_speed=1.1f+player;m.settings.turn_gain=.3f+.2f*player;m.settings.gyro_bias_x=.125f+.125f*player;
@@ -28,7 +28,7 @@ void review_regressions(){
    const auto custom=m.settings;const auto other=m.re5_settings.players[player^1];const auto graphics=m.re5_settings.graphics;
    assert(m.select_re5_profile(ProfileDomain::Controls,ProfileKind::RE6,path.c_str())==ProfileResult::Applied);
    if(reset){m.page=InstallerPage::ControlGroup;m.control_group=ControlGroup::Profiles;m.selected=0;}
-   else{m.page=InstallerPage::Home;m.selected=8;}
+   else{m.page=InstallerPage::Home;m.selected=7;}
    assert(m.handle(UiEvent::Confirm)==InstallerAction::SaveSettings&&m.save_re5_settings(path.c_str()));
    {const auto result=m.select_re5_profile(ProfileDomain::Controls,ProfileKind::Custom,path.c_str());assert(result==ProfileResult::Applied||result==ProfileResult::Unchanged);}
    review_check(same_profile(m.settings,custom,ProfileDomain::Controls),reset?"R2 controls reset overwrote Custom":"R2 language save overwrote controls Custom");
@@ -47,7 +47,7 @@ void review_regressions(){
   const auto custom=m.re5_settings.graphics;const auto controls=m.re5_settings.players;
   assert(m.select_re5_profile(ProfileDomain::Graphics,ProfileKind::Quality,path.c_str())==ProfileResult::Applied);
   if(reset){m.page=InstallerPage::Graphics;m.selected=unsigned(GraphicsId::Reset);}
-  else{m.page=InstallerPage::Home;m.selected=8;}
+  else{m.page=InstallerPage::Home;m.selected=7;}
   assert(m.handle(UiEvent::Confirm)==InstallerAction::SaveSettings&&m.save_re5_settings(path.c_str()));
   {const auto result=m.select_re5_profile(ProfileDomain::Graphics,ProfileKind::Custom,path.c_str());assert(result==ProfileResult::Applied||result==ProfileResult::Unchanged);}
   review_check(re5::same_graphics(m.re5_settings.graphics,custom),reset?"R2 graphics reset overwrote Custom":"R2 language save overwrote graphics Custom");
@@ -101,13 +101,13 @@ int main(){
  m.re6_settings.texture_filtering=re6::TextureFilter::Af4x;
  m.handle(UiEvent::NextGame);assert(m.game==GameTarget::RE5&&m.selected==0&&m.page==InstallerPage::Home);
  assert(m.settings.gyro_speed==0.8f&&m.re5_player==0);
- assert(m.item_label(6)=="Local player"&&m.item_value(6)=="Player 1");
- m.settings.gyro_speed=1.25f;m.settings.left_deadzone=0.25f;m.selected=6;
+ assert(m.item_label(5)=="Local player"&&m.item_value(5)=="Player 1");
+ m.settings.gyro_speed=1.25f;m.settings.left_deadzone=0.25f;m.selected=5;
  m.handle(UiEvent::Confirm);assert(m.game==GameTarget::RE5&&m.page==InstallerPage::Home&&m.re5_player==1);
  assert(m.settings.gyro_speed==0.8f&&m.re5_settings.players[0].gyro_speed==1.25f);
  m.settings.gyro_speed=2.5f;m.handle(UiEvent::Left);
  assert(m.re5_player==0&&m.settings.gyro_speed==1.25f&&m.re5_settings.players[1].gyro_speed==2.5f);
- m.selected=4;m.handle(UiEvent::Confirm);assert(m.page==InstallerPage::Diagnostics);
+ m.selected=3;m.handle(UiEvent::Confirm);assert(m.page==InstallerPage::Diagnostics);
  m.handle(UiEvent::OpenGyroTest);assert(m.page==InstallerPage::GyroTest);
  const auto before=m.preview_settings().gyro_speed;m.selected=1;m.handle(UiEvent::Right);
  assert(m.preview_settings().gyro_speed>before&&m.settings.gyro_speed==before);
@@ -119,7 +119,7 @@ int main(){
  m.handle(UiEvent::NextGame);assert(m.game==GameTarget::RE5&&m.settings.gyro_speed==1.25f);
  assert(m.re6_settings.texture_filtering==re6::TextureFilter::Af4x);
  m.handle(UiEvent::Back); // RE5 Home: Back exits, no accidental RE4 page.
- m.page=InstallerPage::Home;m.selected=3;m.handle(UiEvent::Confirm);
+ m.page=InstallerPage::Home;m.selected=2;m.handle(UiEvent::Confirm);
  assert(m.page==InstallerPage::Controls);m.selected=0;
  assert(m.item_value(0)=="Custom");
  m.selected=unsigned(ControlGroup::Gyro)+1;m.handle(UiEvent::Confirm);

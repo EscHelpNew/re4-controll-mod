@@ -1,6 +1,7 @@
 // Atmosphere dmnt:cht ABI:
 // https://github.com/Atmosphere-NX/Atmosphere/blob/master/docs/components/modules/dmnt.md
 #include "game_link.hpp"
+#include "re4/module_version.hpp"
 #include "re4/profile.hpp"
 #include "re4/health_profile.hpp"
 #include "re4/enemy_health_reference.hpp"
@@ -43,7 +44,7 @@ unsigned observation_module_patch(const char (&text)[16]){
         if(text[i]<'0'||text[i]>'9'||value>99)return 0;
         value=value*10+unsigned(text[i]-'0');
     }
-    return i<sizeof(text)&&value>=13&&value<=37?value:0;
+    return i<sizeof(text)&&value>=13&&value<=38?value:0;
 }
 bool observation_candidate(const re4::SharedControl& block){
     return !std::memcmp(block.marker,re4::kSharedMarker,16)&&block.abi==re4::kSharedAbi
@@ -69,7 +70,7 @@ bool main_address(const Metadata& metadata,u64 offset,std::size_t size,u64& resu
 bool read_added_profile(Service* service,const Metadata& metadata,re4::LiveDiagnosticSnapshot& snapshot){
     auto& out=snapshot.profile_observation;const auto& module=snapshot.module_observation;
     if(!module.found)return true;
-    if(!module.stable||(std::memcmp(module.version.data(),"0.28.18",8)&&std::memcmp(module.version.data(),"0.28.19",8)&&std::memcmp(module.version.data(),"0.28.20",8)&&std::memcmp(module.version.data(),"0.28.21",8)&&std::memcmp(module.version.data(),"0.28.22",8)&&std::memcmp(module.version.data(),"0.28.23",8)&&std::memcmp(module.version.data(),"0.28.24",8)&&std::memcmp(module.version.data(),"0.28.25",8)&&std::memcmp(module.version.data(),"0.28.26",8)&&std::memcmp(module.version.data(),"0.28.27",8)&&std::memcmp(module.version.data(),"0.28.28",8)&&std::memcmp(module.version.data(),"0.28.29",8)&&std::memcmp(module.version.data(),"0.28.30",8)&&std::memcmp(module.version.data(),"0.28.31",8)&&std::memcmp(module.version.data(),"0.28.32",8)&&std::memcmp(module.version.data(),"0.28.33",8)&&std::memcmp(module.version.data(),"0.28.34",8)&&std::memcmp(module.version.data(),"0.28.35",8)&&std::memcmp(module.version.data(),"0.28.36",8)&&std::memcmp(module.version.data(),"0.28.37",8))){
+    if(!module.stable||(std::memcmp(module.version.data(),"0.28.18",8)&&std::memcmp(module.version.data(),"0.28.19",8)&&std::memcmp(module.version.data(),"0.28.20",8)&&std::memcmp(module.version.data(),"0.28.21",8)&&std::memcmp(module.version.data(),"0.28.22",8)&&std::memcmp(module.version.data(),"0.28.23",8)&&std::memcmp(module.version.data(),"0.28.24",8)&&std::memcmp(module.version.data(),"0.28.25",8)&&std::memcmp(module.version.data(),"0.28.26",8)&&std::memcmp(module.version.data(),"0.28.27",8)&&std::memcmp(module.version.data(),"0.28.28",8)&&std::memcmp(module.version.data(),"0.28.29",8)&&std::memcmp(module.version.data(),"0.28.30",8)&&std::memcmp(module.version.data(),"0.28.31",8)&&std::memcmp(module.version.data(),"0.28.32",8)&&std::memcmp(module.version.data(),"0.28.33",8)&&std::memcmp(module.version.data(),"0.28.34",8)&&std::memcmp(module.version.data(),"0.28.35",8)&&std::memcmp(module.version.data(),"0.28.36",8)&&std::memcmp(module.version.data(),"0.28.37",8)&&std::memcmp(module.version.data(),"0.28.38",8))){
         Metadata after{};
         const bool same=R_SUCCEEDED(serviceDispatchOut(service,65002,after))&&supported(after)&&after.pid==metadata.pid
             &&after.main.base==metadata.main.base&&after.main.size==metadata.main.size;
@@ -155,6 +156,12 @@ bool read_popup_bounds(Service* service,const Metadata& metadata,
 #include "live_knife.inc"
 #include "live_renderer.inc"
 
+const std::string& GameLink::current_module_version(){
+    if(module_version.empty())return module_version;
+    u64 current=0;
+    if(!process_||!info_ready_||R_FAILED(pmdmntGetApplicationProcessId(&current))||current!=process_)module_version.clear();
+    return module_version;
+}
 void GameLink::initialize() {
     info_ready_ = R_SUCCEEDED(pminfoInitialize());
     if (R_FAILED(smGetService(&service_, "dmnt:cht")))
@@ -167,7 +174,7 @@ void GameLink::initialize_shared(const GameLink& owner) {
         message = tr("Debug service unavailable","Сервис отладки недоступен");
 }
 void GameLink::close() {
-    appearance={};money={};address_=process_=0;
+    appearance={};money={};address_=process_=0;module_version.clear();
     popup_diagnostic=0;popup_bounds_valid=false;popup_viewport={};popup_scissor={};
     if (!borrowed_ && serviceIsActive(&service_)) serviceClose(&service_);
     service_ = {};borrowed_ = false;
@@ -179,7 +186,7 @@ bool GameLink::connect_observing(re4::ModuleObservation* observation) {
     observation_identity_={};if(observation)*observation={};
     appearance={};money={};
     popup_diagnostic=0;popup_bounds_valid=false;popup_viewport={};popup_scissor={};
-    address_ = process_ = 0;
+    address_ = process_ = 0;module_version.clear();
     details = "RE4 process unavailable";
     u64 pid = 0, title = 0;
     if (!info_ready_ || R_FAILED(pmdmntGetApplicationProcessId(&pid))
@@ -271,7 +278,11 @@ bool GameLink::connect_observing(re4::ModuleObservation* observation) {
                 block.pad_samples, block.last_pad_id, block.maximum_raw_lx, block.last_turn_factor);
             details += diagnostic;
             if (block.abi != re4::kSharedAbi || block.status != 1 || !(block.capabilities & re4::kCapabilityTurning)) continue;
+            u64 current_pid=0,current_title=0;
+            if(R_FAILED(pmdmntGetApplicationProcessId(&current_pid))||current_pid!=pid||metadata.pid!=pid
+                ||R_FAILED(pminfoGetProgramId(&current_title,current_pid))||current_title!=re4::profile::title_id)return false;
             address_ = mapping.addr + page + j; process_ = metadata.pid;
+            module_version=re4::module_version_text(block.module_version);
             message = tr("Connected to game module","Подключено к игровому модулю");
             return true;
         }
@@ -324,12 +335,12 @@ bool GameLink::apply(const re4::Settings& settings) {
     Metadata metadata{};
     if (R_FAILED(serviceDispatchOut(&service_, 65002, metadata)) || !supported(metadata)
         || metadata.pid != process_) {
-        address_ = process_ = 0; message = tr("Game restarted. Reconnect","Игра перезапущена. Подключись снова"); return false;
+        address_ = process_ = 0;module_version.clear(); message = tr("Game restarted. Reconnect","Игра перезапущена. Подключись снова"); return false;
     }
     re4::SharedControl block{};
     if (R_FAILED(read_memory(&service_, address_, &block, sizeof(block)))
         || std::memcmp(block.marker, re4::kSharedMarker, 16) || block.abi != re4::kSharedAbi || block.status != 1) {
-        address_ = 0; message = tr("Connection to mod lost","Связь с модом потеряна"); return false;
+        address_ = process_ = 0;module_version.clear(); message = tr("Connection to mod lost","Связь с модом потеряна"); return false;
     }
     std::uint8_t bytes[re4::kSettingsBytes];
     if (!re4::encode_settings(settings, bytes, sizeof(bytes))) return false;
@@ -347,7 +358,7 @@ bool GameLink::refresh_appearance(){
     if(!address_)return false;
     Metadata metadata{};
     if(R_FAILED(serviceDispatchOut(&service_,65002,metadata))||!supported(metadata)||metadata.pid!=process_){
-        address_=process_=0;return false;
+        address_=process_=0;module_version.clear();return false;
     }
     u32 before=0,after=0;re4::SharedControl block{};
     const auto generation_address=address_+offsetof(re4::SharedControl,appearance_generation);
@@ -365,7 +376,7 @@ bool GameLink::refresh_money(){
     money={};if(!address_)return false;
     Metadata metadata{};
     if(R_FAILED(serviceDispatchOut(&service_,65002,metadata))||!supported(metadata)||metadata.pid!=process_){
-        address_=process_=0;return false;
+        address_=process_=0;module_version.clear();return false;
     }
     u32 before=0,after=0;re4::SharedControl block{};
     const auto ack=address_+offsetof(re4::SharedControl,money_ack);
@@ -390,7 +401,7 @@ bool GameLink::refresh_popup(){
     if(!address_)return false;
     Metadata metadata{};re4::SharedControl block{};
     if(R_FAILED(serviceDispatchOut(&service_,65002,metadata))||!supported(metadata)||metadata.pid!=process_){
-        address_=process_=0;return false;
+        address_=process_=0;module_version.clear();return false;
     }
     if(R_FAILED(read_memory(&service_,address_,&block,sizeof(block)))
        ||std::memcmp(block.marker,re4::kSharedMarker,16)||block.abi!=re4::kSharedAbi||block.status!=1)return false;
@@ -418,18 +429,18 @@ bool GameLink::read_diagnostic_snapshot(re4::LiveDiagnosticSnapshot& out){
     u64 pid=0,title=0;
     if(R_FAILED(pmdmntGetApplicationProcessId(&pid))||!pid
         ||R_FAILED(pminfoGetProgramId(&title,pid))||title!=re4::profile::title_id){
-        address_=process_=0;out.status=S::NoGame;return false;
+        address_=process_=0;module_version.clear();out.status=S::NoGame;return false;
     }
     out.process_found=true;
-    if(!address_||process_!=pid){address_=process_=0;connect_observing(&out.module_observation);} // Explicit bounded discovery only.
+    if(!address_||process_!=pid){address_=process_=0;module_version.clear();connect_observing(&out.module_observation);} // Explicit bounded discovery only.
     Metadata metadata{};
-    if(R_FAILED(serviceDispatchOut(&service_,65002,metadata))){out.module_observation={};out.status=S::ReadFailed;address_=process_=0;return false;}
-    if(!supported(metadata)){out.module_observation={};out.status=S::UnsupportedBuild;address_=process_=0;return false;}
+    if(R_FAILED(serviceDispatchOut(&service_,65002,metadata))){out.module_observation={};out.status=S::ReadFailed;address_=process_=0;module_version.clear();return false;}
+    if(!supported(metadata)){out.module_observation={};out.status=S::UnsupportedBuild;address_=process_=0;module_version.clear();return false;}
     out.supported=true;
-    if(metadata.pid!=pid){out.module_observation={};out.status=S::ReadFailed;address_=process_=0;return false;}
+    if(metadata.pid!=pid){out.module_observation={};out.status=S::ReadFailed;address_=process_=0;module_version.clear();return false;}
     if(out.module_observation.found){
         if(observation_identity_[1]!=metadata.pid||observation_identity_[2]!=metadata.main.base||observation_identity_[3]!=metadata.main.size){
-            out.module_observation={};out.status=S::ReadFailed;address_=process_=0;return false;
+            out.module_observation={};out.status=S::ReadFailed;address_=process_=0;module_version.clear();return false;
         }
         re4::SharedControl observed{};
         ++out.module_observation.scan_reads;out.module_observation.scan_bytes+=sizeof(observed);
@@ -440,10 +451,10 @@ bool GameLink::read_diagnostic_snapshot(re4::LiveDiagnosticSnapshot& out){
         }
     }
     if(!address_||process_!=pid){
-        if(!read_added_profile(&service_,metadata,out)){out.status=S::ReadFailed;address_=process_=0;return false;}
+        if(!read_added_profile(&service_,metadata,out)){out.status=S::ReadFailed;address_=process_=0;module_version.clear();return false;}
         out.status=out.module_observation.scan_limit?S::DiscoveryLimited:S::ModuleMissing;return false;
     }
-    if(address_>std::numeric_limits<u64>::max()-sizeof(re4::SharedControl)){out.status=S::ReadFailed;address_=process_=0;return false;}
+    if(address_>std::numeric_limits<u64>::max()-sizeof(re4::SharedControl)){out.status=S::ReadFailed;address_=process_=0;module_version.clear();return false;}
     const std::size_t offsets[]{offsetof(re4::SharedControl,sequence),offsetof(re4::SharedControl,appearance_generation),
         offsetof(re4::SharedControl,popup_capture_sequence)};
     u32 before[3]{};bool readable[3]{};
@@ -452,7 +463,7 @@ bool GameLink::read_diagnostic_snapshot(re4::LiveDiagnosticSnapshot& out){
     if(R_FAILED(read_memory(&service_,address_,&block,sizeof(block)))
         ||std::memcmp(block.marker,re4::kSharedMarker,16)||block.abi!=re4::kSharedAbi||block.status!=1
         ||!(block.capabilities&re4::kCapabilityTurning)){
-        out.status=S::ReadFailed;address_=process_=0;return false;
+        out.status=S::ReadFailed;address_=process_=0;module_version.clear();return false;
     }
     const u32 captured[]{block.sequence,block.appearance_generation,block.popup_capture_sequence};
     bool stable[3]{};
@@ -464,7 +475,7 @@ bool GameLink::read_diagnostic_snapshot(re4::LiveDiagnosticSnapshot& out){
     }
     out.status=S::Connected;out.connected=true;out.shared=block;
     if(!out.module_observation.found&&observation_candidate(block)){copy_module_observation(out.module_observation,block);out.module_observation.stable=true;}
-    if(!read_added_profile(&service_,metadata,out)){out.status=S::ReadFailed;out.connected=false;address_=process_=0;return false;}
+    if(!read_added_profile(&service_,metadata,out)){out.status=S::ReadFailed;out.connected=false;address_=process_=0;module_version.clear();return false;}
     (void)read_health_report(out.health_reference); // Existing explicit SNAPSHOT/Diagnostics path only.
     // Optional diagnostic sidecar: old modules and torn observations remain
     // valid core snapshots. This path is never used by ordinary UI refreshes.

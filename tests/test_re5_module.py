@@ -43,6 +43,9 @@ class Re5BuilderTests(unittest.TestCase):
             self.assertIn('KEEP(*(.data.re5camera))',linker)
             self.assertIn('__re5_camera_start__ - __re5_control_start__ == 688',linker)
             self.assertIn('__re5_camera_end__ - __re5_camera_start__ == 5808',linker)
+            self.assertIn('KEEP(*(.data.re5version))',linker)
+            self.assertIn('__re5_version_start__ - __re5_control_start__ == 6496',linker)
+            self.assertIn('__re5_version_end__ - __re5_version_start__ == 40',linker)
             with self.assertRaises(ValueError):stage_layout(stage)
     def test_re5_payload_must_be_complete_and_stale_files_removed(self):
         with tempfile.TemporaryDirectory() as temp:

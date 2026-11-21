@@ -13,14 +13,14 @@ int main(){
  InstallerModel m;m.settings.turn_gain=.4f;m.settings.gyro_bias_x=.125f;
  assert(save_settings_file(common,m.settings));
  m.handle(UiEvent::NextGame);assert(m.game==GameTarget::RE5);
- m.settings.gyro_speed=2.5f;m.selected=8;
+ m.settings.gyro_speed=2.5f;m.selected=7;
  assert(m.handle(UiEvent::Confirm)==InstallerAction::SaveSettings&&m.settings.language==Language::Russian);
  assert(m.save_re5_settings(own));assert(m.save_shared_language(common));
  Settings original;assert(load_settings_file(common,original));
  assert(original.language==Language::Russian&&original.turn_gain==.4f&&original.gyro_bias_x==.125f&&original.gyro_speed==.8f);
  InstallerModel reopened;assert(load_settings_file(common,reopened.settings));assert(re5::load_settings_file(own,reopened.re5_settings));
  reopened.handle(UiEvent::NextGame);assert(reopened.game==GameTarget::RE5&&reopened.settings.language==Language::Russian);
- assert(reopened.item_label(8)=="\u042f\u0437\u044b\u043a"&&reopened.settings.gyro_speed==2.5f);
+ assert(reopened.item_label(7)=="\u042f\u0437\u044b\u043a"&&reopened.settings.gyro_speed==2.5f);
  assert(!reopened.save_shared_language("build/missing-re5-language-parent/settings.bin")&&reopened.status==InstallerStatus::Failed);
  assert(load_settings_file(common,original)&&original.turn_gain==.4f&&original.language==Language::Russian);
  cleanup();std::puts("RE5 interface language: persists across restart without overwriting RE4 controls PASS");

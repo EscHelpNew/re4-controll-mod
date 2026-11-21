@@ -1,5 +1,6 @@
 // RE5 latest and installed legacy adapters. Exact image/instruction checks precede hook installation.
 #include "lib.hpp"
+#include "re4/module_version.hpp"
 #include "nn/fs.hpp"
 #include "re5/identity_profile.hpp"
 #include "re5/shared.hpp"
@@ -31,6 +32,8 @@ __attribute__((used,section(".data.re5controls"))) volatile re5::SharedControl s
 __attribute__((used,section(".data.re5identity"))) volatile re5::ImageIdentity image_identity{};
 __attribute__((used,section(".data.re5runtime"),aligned(8))) volatile re5::RuntimeProbe runtime_probe{};
 __attribute__((used,section(".data.re5camera"),aligned(8))) volatile re5::CameraProbe camera_probe{};
+__attribute__((used,section(".data.re5version"),aligned(8))) const re4::ModuleVersionRecord module_version_record=
+    re4::make_module_version_record(5,re4::kVersion);
 std::atomic_flag camera_probe_guard=ATOMIC_FLAG_INIT;
 std::atomic_flag runtime_probe_guard=ATOMIC_FLAG_INIT;
 re5::RuntimeProbeRecorder runtime_probe_recorder{runtime_probe,runtime_probe_guard};

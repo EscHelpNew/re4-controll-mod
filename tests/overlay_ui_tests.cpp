@@ -10,7 +10,8 @@
 #undef assert
 #define assert(c) do{if(!(c)){std::fprintf(stderr,"overlay UI line %d: %s\n",__LINE__,#c);std::exit(1);}}while(false)
 namespace {
-unsigned saves=0,sends=0;
+unsigned saves=0,sends=0,version_connects=0;
+bool corrupt_saved=false;
 unsigned diagnostic_starts=0,diagnostic_stops=0;
 re4::LaunchMode diagnostic_mode=re4::LaunchMode::Normal;
 std::array<bool,7> saved_game{},sent_game{};
@@ -111,15 +112,67 @@ std::uint16_t port(){return re4::automatic_diagnostics(diagnostic_mode)?28773:0;
 }
 namespace re4 {
 bool save_settings_file(const char* path,const Settings& s){if(std::string(path)==overlay_storage::settings_path){++saves;saved_appearance=s.character_appearance;saved_enemy=s.enemy_health_bars;saved_numbers=s.enemy_health_numbers;saved_game={s.grenade_landing_spot,s.skip_pickup_confirmation,s.skip_startup_logos,s.disable_aim_sway,s.dpad_weapon_switching,s.extended_weapon_upgrade,s.case_ammo_counter};}return valid_settings(s);}
-bool load_settings_file(const char*,Settings& s){if(have_saved){s.gyro_enabled=saved_gyro;s.enemy_health_bars=saved_enemy;s.enemy_health_numbers=saved_numbers;}return have_saved;}
+bool load_settings_file(const char*,Settings& s){if(have_saved&&!corrupt_saved){s.gyro_enabled=saved_gyro;s.enemy_health_bars=saved_enemy;s.enemy_health_numbers=saved_numbers;}return have_saved&&!corrupt_saved;}
 }
-void GameLink::initialize(){}void GameLink::close(){}bool GameLink::connect(){return true;}
+void GameLink::initialize(){module_version.clear();}void GameLink::close(){module_version.clear();}bool GameLink::connect(){++version_connects;module_version="0.27.9";return true;}
 bool GameLink::apply(const re4::Settings& s){++sends;sent_appearance=s.character_appearance;last_sent_gyro=s.gyro_enabled;last_sent_enemy=s.enemy_health_bars;last_sent_numbers=s.enemy_health_numbers;sent_game={s.grenade_landing_spot,s.skip_pickup_confirmation,s.skip_startup_logos,s.disable_aim_sway,s.dpad_weapon_switching,s.extended_weapon_upgrade,s.case_ammo_counter};return re4::valid_settings(s);}
 bool GameLink::refresh_appearance(){appearance=game_appearance;return appearance.valid;}
 bool GameLink::refresh_popup(){popup_diagnostic=0;return false;}
 bool GameLink::refresh_money(){return money_connected;}
 bool GameLink::request_money(){if(!money_connected||money.availability!=re4::MoneyAvailability::Ready||money.pending())return false;++money_requests;++money.request;return true;}
-int main(){
+const std::string& GameLink::current_module_version(){return module_version;}
+void loaded_module_version_display(){
+    settings={};DescriptionFrame version_frame;version_frame.layout(0,0,448,720);
+    version_frame.setSubtitle("SD save failed");link.module_version="0.27.9";
+    tsl::gfx::Renderer render;version_frame.draw(&render);
+    assert(version_frame.subtitle=="Overlay 0.28.38 / Mod 0.27.9\nSD save failed");
+    assert(version_frame.subtitle.find("SD save failed")!=std::string::npos);
+    link.module_version.clear();version_frame.draw(&render);
+    assert(version_frame.subtitle.find("Mod unknown")!=std::string::npos);
+    assert(version_frame.subtitle.find("0.27.9")==std::string::npos);
+    settings.language=re4::Language::Russian;version_frame.draw(&render);
+    assert(version_frame.subtitle=="Оверлей 0.28.38 / Версия мода неизвестна\nSD save failed");
+    for(auto language:{re4::Language::English,re4::Language::Russian}){
+        settings.language=language;link.module_version="0.27.9";
+        const auto expected=language==re4::Language::Russian?"Оверлей 0.28.38 / Мод 0.27.9":"Overlay 0.28.38 / Mod 0.27.9";
+        std::vector<std::unique_ptr<tsl::Gui>> pages;
+        pages.emplace_back(new MainGui());
+        pages.emplace_back(new GraphicsGui());
+        pages.emplace_back(new ControlsGui());
+        pages.emplace_back(new MappingGui());
+        pages.emplace_back(new MappingTargetsGui(0));
+        pages.emplace_back(new ControlsPageGui(re4::ControlGroup::Gyro));
+        pages.emplace_back(new GameGui());
+        pages.emplace_back(new CharacterAppearanceGui());
+        pages.emplace_back(new MoneyBonusGui());
+        for(auto& page:pages){
+            auto* frame=static_cast<tsl::elm::OverlayFrame*>(page->createUI());frame->layout(0,0,448,720);
+            tsl::gfx::Renderer rendered;frame->draw(&rendered);
+            assert(frame->subtitle.rfind(expected,0)==0);delete frame;
+        }
+    }
+    link.module_version.clear();settings={};
+}
+void version_discovery_without_saved_settings(){
+    for(unsigned mode=0;mode<3;++mode){
+        have_saved=mode!=0;corrupt_saved=mode==1;storage_available=mode!=2;
+        ControlsOverlay overlay;tsl::Overlay& lifecycle=overlay;
+        const auto old_reads=version_connects,old_sends=sends,old_saves=saves;
+        lifecycle.initServices();
+        assert(version_connects==old_reads+1&&sends==old_sends&&saves==old_saves);
+        MainGui gui;auto* frame=static_cast<tsl::elm::OverlayFrame*>(gui.createUI());frame->layout(0,0,448,720);
+        tsl::gfx::Renderer rendered;frame->draw(&rendered);
+        assert(frame->subtitle.find("Overlay 0.28.38 / Mod 0.27.9")==0);
+        assert(note.find("SD")!=std::string::npos);
+        link.module_version.clear();auto* connect=dynamic_cast<tsl::elm::ListItem*>(static_cast<tsl::elm::List*>(frame->content())->children[0]);assert(connect&&connect->click(HidNpadButton_A));
+        assert(version_connects==old_reads+2&&sends==old_sends&&saves==old_saves);
+        gui.update();frame->draw(&rendered);
+        assert(frame->subtitle.find("Overlay 0.28.38 / Mod 0.27.9")==0&&note.find("SD")!=std::string::npos);
+        delete frame;lifecycle.exitServices();
+    }
+    have_saved=false;corrupt_saved=false;storage_available=true;
+}
+int main(){loaded_module_version_display();
     using namespace re4;
     {
         settings={};note.clear();link.money={0,0,MoneyResult::None,MoneyAvailability::Ready};
@@ -372,5 +425,5 @@ int main(){
     auto* gyro_page=static_cast<tsl::elm::OverlayFrame*>(tsl::navigation.back()->root);
     assert(find(gyro_page,"Прицеливание гироскопом"));tsl::goBack();
     delete root;delete frame;
-    std::puts("actual overlay UI: groups, root-only language, mapping and live reticle preview PASS");
+    version_discovery_without_saved_settings();std::puts("actual overlay UI: groups, root-only language, mapping and live reticle preview PASS");
 }

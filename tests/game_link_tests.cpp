@@ -6,6 +6,7 @@
 namespace {
 constexpr u64 address=0x100000;
 std::array<u8,0x1000> memory{};
+bool version_process_race=false;
 u64 pid=42,title=re4::profile::title_id,mapping_count=1;
 unsigned attach_rc=0,attach_calls=0,write_count=0,fail_write=0,reads=0;
 bool module_frame_race=false;bool synthetic_scan_pages=false;bool module_candidate_race=false;unsigned metadata_fail_at=0,metadata_build_change_at=0;
@@ -34,6 +35,7 @@ re4::SharedControl snapshot(){
     re4::SharedControl block{};std::memcpy(&block,memory.data()+8,sizeof(block));return block;
 }
 void reset(){
+    version_process_race=false;
     mapping_error_at=UINT64_MAX;mapping_error_bad_count=false;
     module_frame_race=false;synthetic_scan_pages=false;module_candidate_race=false;metadata_fail_at=metadata_build_change_at=0;
     memory.fill(0);pid=42;title=re4::profile::title_id;mapping_count=1;
@@ -83,6 +85,7 @@ Result test_dispatch(Service*,unsigned command,const void* in,std::size_t,void* 
     struct Range{u64 addr,size;};const auto r=*static_cast<const Range*>(in);
     if(command==65102){
         ++health_ipc_reads;
+        if(version_process_race&&r.addr==address){++pid;version_process_race=false;}
         if(!(r.addr&0xFFF))for(const auto& mapping:diagnostic_mappings)
             if(r.addr>=mapping.addr&&r.addr-mapping.addr<mapping.size){diagnostic_page_reads.push_back(r.addr);break;}
         if(synthetic_scan_pages&&r.addr>=address&&r.addr-address<0x80000){std::memset(const_cast<void*>(p.buffers[0].data),0,r.size);return 0;}
@@ -164,7 +167,51 @@ Result test_dispatch(Service*,unsigned command,const void* in,std::size_t,void* 
     }
     return 0;
 }
+void loaded_module_version_cases(){
+    GameLink version_link;
+    auto install=[](const char* version){auto block=snapshot();std::memset(block.module_version,0,sizeof(block.module_version));
+        std::memcpy(block.module_version,version,std::min(std::strlen(version),sizeof(block.module_version)));
+        std::memcpy(memory.data()+8,&block,sizeof(block));};
+    for(const char* value:{"0.28.38","0.27.9"}){
+        reset();install(value);version_link.initialize();assert(version_link.connect());
+        assert(version_link.module_version==value&&write_count==0);version_link.close();assert(version_link.module_version.empty());
+    }
+    for(const char* value:{"","0.28","0.28.38-beta","00.28.38","0.28.038","0.28.38\n","1111111111111111"}){
+        reset();install(value);version_link.initialize();assert(version_link.connect());
+        assert(version_link.module_version.empty()&&write_count==0);version_link.close();
+    }
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    ++pid;assert(version_link.current_module_version().empty());version_link.close();
+    reset();install("0.27.9");version_process_race=true;version_link.initialize();
+    assert(!version_link.connect()&&version_link.current_module_version().empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    ++pid;title=1;assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    memory.fill(0);assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    auto pending=snapshot();pending.status=0;std::memcpy(memory.data()+8,&pending,sizeof(pending));
+    assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    // Losing the control header in the same process must invalidate its version.
+    for(unsigned failure=0;failure<4;++failure){
+        reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+        auto lost=snapshot();
+        if(failure==0)fail_read_address=address+8;
+        if(failure==1)lost.marker[0]='X';
+        if(failure==2)lost.status=0;
+        std::memcpy(memory.data()+8,&lost,sizeof(lost));
+        if(failure==3)memory.fill(0);
+        assert(!version_link.apply(re4::Settings{})&&write_count==0);
+        assert(version_link.current_module_version().empty());version_link.close();
+    }
+    // A plausible version never authorizes an incompatible control block.
+    reset();install("0.28.38");auto incompatible=snapshot();incompatible.capabilities=0;
+    std::memcpy(memory.data()+8,&incompatible,sizeof(incompatible));version_link.initialize();
+    assert(!version_link.connect()&&version_link.current_module_version().empty());
+    assert(write_count==0);version_link.close();
+}
+
 int main(){
+    loaded_module_version_cases();
     {
         // Console19 shape: four earlier large writable regions consume a depth-first budget.
         reset();auto block=snapshot();std::memcpy(block.module_version,"0.28.19",8);block.frames=919;
@@ -220,13 +267,13 @@ int main(){
     {
         // Known21 native observations preserve diagnosis after an application update.
         re4::LiveDiagnosticSnapshot live;
-        for(const char* version:{"0.28.20","0.28.21","0.28.22","0.28.23","0.28.24","0.28.25","0.28.26","0.28.27","0.28.28","0.28.29","0.28.30","0.28.31","0.28.32","0.28.33","0.28.34","0.28.35","0.28.36","0.28.37"}){
+        for(const char* version:{"0.28.20","0.28.21","0.28.22","0.28.23","0.28.24","0.28.25","0.28.26","0.28.27","0.28.28","0.28.29","0.28.30","0.28.31","0.28.32","0.28.33","0.28.34","0.28.35","0.28.36","0.28.37","0.28.38"}){
             reset();auto block=snapshot();block.status=2;std::memcpy(block.module_version,version,8);
             std::memcpy(memory.data()+8,&block,sizeof(block));GameLink current;current.initialize();
             assert(!current.read_diagnostic_snapshot(live)&&live.module_observation.found&&live.module_observation.stable);
             assert(std::string(live.module_observation.version.data())==version&&live.profile_observation.attempted);current.close();
         }
-        reset();auto block=snapshot();std::memcpy(block.module_version,"0.28.38",8);std::memcpy(memory.data()+8,&block,sizeof(block));
+        reset();auto block=snapshot();std::memcpy(block.module_version,"0.28.39",8);std::memcpy(memory.data()+8,&block,sizeof(block));
         GameLink future;future.initialize();assert(future.connect());
         assert(future.read_diagnostic_snapshot(live)&&live.connected&&!live.module_observation.found&&!live.profile_observation.attempted);future.close();
     }
@@ -295,7 +342,7 @@ int main(){
         for(unsigned invalid=0;invalid<6;++invalid){failed_fixture();block=snapshot();
             if(invalid==0)block.abi=23;
             if(invalid==1)block.capabilities=0;
-            if(invalid==2)std::memcpy(block.module_version,"0.28.38",8);
+            if(invalid==2)std::memcpy(block.module_version,"0.28.39",8);
             if(invalid==3)std::memcpy(block.module_version,"0.28.018",9);
             if(invalid==4)block.status=3;
             if(invalid==5)block.marker[0]^=1;

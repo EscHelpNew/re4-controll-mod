@@ -82,6 +82,20 @@ void check_game_frame(const char* path){
 }
 #undef assert
 #define assert(c) do{if(!(c)){std::fprintf(stderr,"installer preview line %d: %s\n",__LINE__,#c);std::exit(1);}}while(false)
+void check_install_navigation(re4::InstallerRenderer& renderer,re4::InstallerModel& model,const char* home_path){
+    auto* home=SDL_LoadBMP(home_path);assert(home);
+    const auto accent=pixel_at(home,66,190);
+    SDL_FreeSurface(home);
+    model.handle(re4::UiEvent::Down);
+    const auto path=std::string(home_path).substr(0,std::string(home_path).size()-4)+"-disable.bmp";
+    renderer.draw(model);assert(renderer.save_preview(path.c_str()));
+    auto* next=SDL_LoadBMP(path.c_str());assert(next);
+    const auto first=pixel_at(next,66,190),second=pixel_at(next,66,239);
+    assert(first.r!=accent.r && second.r==accent.r && second.g==accent.g && second.b==accent.b);
+    SDL_FreeSurface(next);
+    assert(model.handle(re4::UiEvent::Confirm)==re4::InstallerAction::DisableGame);
+    model.handle(re4::UiEvent::Up);
+}
 void check_graphics_picture(const char* path){
     auto* image=SDL_LoadBMP(path);assert(image);
     unsigned varied=0;const auto base=pixel_at(image,870,350);
@@ -354,6 +368,7 @@ int main(){
         const auto* re4_path=language==re4::Language::English?"build/installer-home-en.bmp":"build/installer-home-ru.bmp";
         renderer.draw(model);assert(renderer.save_preview(re4_path));
         check_game_frame(re4_path);
+        check_install_navigation(renderer,model,re4_path);
         // Recognize the original 4, rather than accepting the shared red RE logo.
         auto* re4_frame=SDL_LoadBMP(re4_path);assert(re4_frame);
         const auto diagonal=pixel_at(re4_frame,114,63),left_stem=pixel_at(re4_frame,82,68);
@@ -365,6 +380,7 @@ int main(){
         renderer.draw(model);
         const auto* re5_path=language==re4::Language::English?"build/installer-re5-home-en.bmp":"build/installer-re5-home-ru.bmp";
         assert(renderer.save_preview(re5_path));check_game_tabs(re5_path,1);
+        check_install_navigation(renderer,model,re5_path);
         auto* re5_frame=SDL_LoadBMP(re5_path);assert(re5_frame);
         const auto re5_accent=pixel_at(re5_frame,66,190);
         assert(re5_accent.r==150&&re5_accent.g==150&&re5_accent.b==150);

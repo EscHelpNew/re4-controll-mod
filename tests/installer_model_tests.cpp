@@ -13,12 +13,34 @@
 int main(){
     using namespace re4;
     InstallerModel m;
+    for(auto target:{GameTarget::RE4,GameTarget::RE5}){
+        InstallerModel menu;
+        if(target==GameTarget::RE5)menu.handle(UiEvent::NextGame);
+        for(auto language:{Language::English,Language::Russian}){
+            menu.settings.language=language;
+            const bool english=language==Language::English;
+            assert(menu.item_label(0)==(english?"Install mod and overlay":"Установить мод и оверлей"));
+            menu.installation_result(target==GameTarget::RE4?"Installed RE4 Controls.":"Installed RE5 module.");
+            assert(menu.status==InstallerStatus::Installed);
+            assert(std::strstr(menu.status_text(),english?"Mod and overlay installed":"Мод и оверлей установлены"));
+            assert(std::strstr(menu.status_text(),target==GameTarget::RE4?"RE4":"RE5"));
+        }
+        menu.settings.language=Language::English;
+        assert(menu.handle(UiEvent::Confirm)==InstallerAction::InstallGame);
+        assert(menu.handle(UiEvent::QuickInstall)==InstallerAction::InstallGame);
+        menu.handle(UiEvent::Down);
+        assert(menu.handle(UiEvent::Confirm)==InstallerAction::DisableGame);
+        menu.handle(UiEvent::Down);
+        assert(menu.handle(UiEvent::Confirm)==InstallerAction::None && menu.page==InstallerPage::Controls);
+        menu.handle(UiEvent::Back);
+        assert(menu.item_label(menu.selected)=="Control settings");
+    }
     // The shared updater is opt-in for every game and never starts on navigation.
     for(auto target:{GameTarget::RE4,GameTarget::RE5,GameTarget::RE6}){
         InstallerModel local;local.game=target;
         assert(local.local_update.state==LocalUpdateState::Off);
         assert(local.local_update.address.empty() && local.local_update.received==0);
-        local.selected=target==GameTarget::RE6?3:7;
+        local.selected=target==GameTarget::RE6?2:6;
         assert(local.item_label(local.selected)=="Updates");
         assert(local.handle(UiEvent::Confirm)==InstallerAction::None);
         assert(local.page==InstallerPage::Updates && local.item_count()==3);
@@ -84,9 +106,9 @@ int main(){
         const auto path=(fs::path("build")/"installer-game-settings.bin").string();
         InstallerModel game;assert(!game.settings.enemy_health_bars && !game.settings.enemy_health_numbers);
         for(auto lang:{Language::English,Language::Russian}){
-            game.settings.language=lang;game.selected=6;
-            assert(game.item_label(5)==(lang==Language::English?"Graphics":"Графика"));
-            assert(game.item_label(6)==(lang==Language::English?"Game":"Игра"));
+            game.settings.language=lang;game.selected=5;
+            assert(game.item_label(4)==(lang==Language::English?"Graphics":"Графика"));
+            assert(game.item_label(5)==(lang==Language::English?"Game":"Игра"));
             assert(game.handle(UiEvent::Left)==InstallerAction::None);
             assert(game.handle(UiEvent::Right)==InstallerAction::None);
             assert(game.handle(UiEvent::Confirm)==InstallerAction::None);
@@ -169,14 +191,14 @@ int main(){
             assert(game.item_value(9)==(lang==Language::English?english[7]:russian[7]));
             assert(game.handle(UiEvent::QuickInstall)==InstallerAction::None);
             assert(game.handle(UiEvent::Back)==InstallerAction::None);
-            assert(game.page==InstallerPage::Home && game.selected==6);
-            assert(game.item_label(8)==(lang==Language::English?"Language":"Язык"));
-            game.selected=0;game.handle(UiEvent::Up);assert(game.selected==9);
+            assert(game.page==InstallerPage::Home && game.selected==5);
+            assert(game.item_label(7)==(lang==Language::English?"Language":"Язык"));
+            game.selected=0;game.handle(UiEvent::Up);assert(game.selected==8);
             assert(game.handle(UiEvent::Confirm)==InstallerAction::Exit);
         }
-        game.selected=6;game.handle(UiEvent::Confirm);game.handle(UiEvent::NextGame);
-        assert(game.game==GameTarget::RE5 && game.page==InstallerPage::Home && game.item_count()==10);
-        game.handle(UiEvent::PreviousGame);assert(game.selected==6 && game.item_count()==10);
+        game.selected=5;game.handle(UiEvent::Confirm);game.handle(UiEvent::NextGame);
+        assert(game.game==GameTarget::RE5 && game.page==InstallerPage::Home && game.item_count()==9);
+        game.handle(UiEvent::PreviousGame);assert(game.selected==5 && game.item_count()==9);
         for(const auto* suffix:{"",".previous",".incoming"})fs::remove(path+suffix);
     }
     // A diagnostic test edits a draft; cancelling must preserve live settings.
@@ -282,7 +304,7 @@ int main(){
         const auto saved_settings=navigation.settings;
         navigation.status=InstallerStatus::Installed;navigation.detail="RE4 install detail";
         assert(navigation.handle(UiEvent::NextGame)==InstallerAction::None);
-        assert(navigation.game==GameTarget::RE5 && navigation.page==InstallerPage::Home && navigation.item_count()==10);
+        assert(navigation.game==GameTarget::RE5 && navigation.page==InstallerPage::Home && navigation.item_count()==9);
         assert(navigation.status==InstallerStatus::Ready && navigation.detail.empty());
         navigation.settings.gyro_speed=1.5f;navigation.settings.language=Language::Russian;
         navigation.selected=4;navigation.status=InstallerStatus::Failed;navigation.detail="RE5 install detail";
@@ -303,29 +325,27 @@ int main(){
     // Retained RE6 backend actions stay isolated from the visible game selector.
     {
         InstallerModel navigation;navigation.game=GameTarget::RE6;
-        assert(navigation.page==InstallerPage::Home && navigation.item_count()==6);
-        const char* labels[]={"Install RE6 module","Install RE6 overlay","Graphics","Updates","Language","Exit"};
-        for(unsigned row=0;row<6;++row){
+        assert(navigation.page==InstallerPage::Home && navigation.item_count()==5);
+        const char* labels[]={"Install mod and overlay","Graphics","Updates","Language","Exit"};
+        for(unsigned row=0;row<5;++row){
             navigation.selected=row;
             assert(navigation.item_label(row)==labels[row]);
             assert(std::strlen(navigation.selected_help())>20);
         }
-        assert(navigation.item_label(6).empty() && navigation.item_value(6).empty());
+        assert(navigation.item_label(5).empty() && navigation.item_value(5).empty());
         assert(navigation.selected_control()==ControlId::Count);
         navigation.selected=0;
         assert(navigation.handle(UiEvent::Confirm)==InstallerAction::InstallGame);
-        navigation.selected=1;
-        assert(navigation.handle(UiEvent::Confirm)==InstallerAction::InstallOverlay);
-        navigation.selected=4;
-        for(auto event:{UiEvent::QuickInstall,UiEvent::QuickOverlay,UiEvent::QuickDisable,UiEvent::Calibrate,UiEvent::ResetPreview})
+        navigation.selected=3;
+        for(auto event:{UiEvent::QuickInstall,UiEvent::QuickDisable,UiEvent::Calibrate,UiEvent::ResetPreview})
             assert(navigation.handle(event)==InstallerAction::None);
         assert(navigation.handle(UiEvent::Confirm)==InstallerAction::SaveSettings);
-        assert(navigation.settings.language==Language::Russian && navigation.item_label(4)=="Язык");
-        assert(navigation.item_label(0)=="Установить модуль RE6" && navigation.item_label(1)=="Установить оверлей RE6");
-        assert(navigation.item_label(2)=="Графика" && navigation.item_label(5)=="Выход" && navigation.item_value(4)=="Русский");
+        assert(navigation.settings.language==Language::Russian && navigation.item_label(3)=="Язык");
+        assert(navigation.item_label(0)=="Установить мод и оверлей");
+        assert(navigation.item_label(1)=="Графика" && navigation.item_label(4)=="Выход" && navigation.item_value(3)=="Русский");
         assert(navigation.handle(UiEvent::Right)==InstallerAction::SaveSettings && navigation.settings.language==Language::English);
         assert(navigation.handle(UiEvent::Left)==InstallerAction::SaveSettings && navigation.settings.language==Language::Russian);
-        navigation.selected=0;navigation.handle(UiEvent::Up);assert(navigation.selected==5);
+        navigation.selected=0;navigation.handle(UiEvent::Up);assert(navigation.selected==4);
         assert(navigation.handle(UiEvent::Confirm)==InstallerAction::Exit);
         navigation.handle(UiEvent::Down);assert(navigation.selected==0);
         assert(navigation.handle(UiEvent::Back)==InstallerAction::Exit);
@@ -351,7 +371,7 @@ int main(){
         const auto re4_before=graphics.settings;
         graphics.re6_settings.language=re6::Language::Russian;
         graphics.game=GameTarget::RE6;
-        graphics.selected=2;
+        graphics.selected=1;
         assert(graphics.handle(UiEvent::Left)==InstallerAction::None);
         assert(graphics.handle(UiEvent::Right)==InstallerAction::None);
         assert(graphics.handle(UiEvent::Confirm)==InstallerAction::None);
@@ -362,7 +382,7 @@ int main(){
         assert(graphics.item_label(3).empty() && graphics.item_value(3).empty());
         assert(graphics.selected_control()==ControlId::Count);
         assert(std::strstr(graphics.selected_help(),"restart"));
-        for(auto event:{UiEvent::QuickInstall,UiEvent::QuickOverlay,UiEvent::QuickDisable,UiEvent::Calibrate,UiEvent::ResetPreview})
+        for(auto event:{UiEvent::QuickInstall,UiEvent::QuickDisable,UiEvent::Calibrate,UiEvent::ResetPreview})
             assert(graphics.handle(event)==InstallerAction::None);
         const char* filters[]={"Native","AF 2x","AF 4x","AF 8x","AF 16x"};
         for(unsigned step=0;step<5;++step){
@@ -404,7 +424,7 @@ int main(){
         assert(graphics.handle(UiEvent::Right)==InstallerAction::None && graphics.item_value(1)=="FXAA3 (штатное)");
         graphics.selected=0;graphics.handle(UiEvent::Up);assert(graphics.selected==2);
         graphics.handle(UiEvent::Down);assert(graphics.selected==0);
-        assert(graphics.handle(UiEvent::Back)==InstallerAction::None && graphics.page==InstallerPage::Home && graphics.selected==2);
+        assert(graphics.handle(UiEvent::Back)==InstallerAction::None && graphics.page==InstallerPage::Home && graphics.selected==1);
         assert(graphics.re6_settings.anti_aliasing==re6::AntiAliasing::Native);
         assert(same_profile(graphics.settings,re4_before,ProfileDomain::Controls));
         assert(same_profile(graphics.settings,re4_before,ProfileDomain::Graphics));
@@ -458,11 +478,11 @@ int main(){
         for(const auto* path:{re4_path,re6_path,blocked,"build/installer-re6-graphics-test/re6.bin.previous"})fs::remove(path);
         fs::remove(root);
     }
-    assert(m.settings.language==Language::English && m.page==InstallerPage::Home && m.item_count()==10);
-    for(unsigned i=0;i<10;++i)assert(!m.item_label(i).empty());
-    assert(m.item_label(5)=="Graphics" && m.item_label(6)=="Game" && m.item_label(7)=="Updates" && m.item_label(8)=="Language" && m.item_label(9)=="Exit");
+    assert(m.settings.language==Language::English && m.page==InstallerPage::Home && m.item_count()==9);
+    for(unsigned i=0;i<m.item_count();++i)assert(!m.item_label(i).empty());
+    assert(m.item_label(4)=="Graphics" && m.item_label(5)=="Game" && m.item_label(6)=="Updates" && m.item_label(7)=="Language" && m.item_label(8)=="Exit");
     assert(m.handle(UiEvent::Confirm)==InstallerAction::InstallGame);
-    m.selected=3;assert(m.handle(UiEvent::Confirm)==InstallerAction::None && m.page==InstallerPage::Controls);
+    m.selected=2;assert(m.handle(UiEvent::Confirm)==InstallerAction::None && m.page==InstallerPage::Controls);
     assert(m.item_count()==8 && m.selected==0); // Controls opens categories, never the complete catalogue.
     assert(m.selected_control()==ControlId::Profile);
     const auto pristine=m.settings;
@@ -506,7 +526,6 @@ int main(){
         }
         assert(m.handle(UiEvent::QuickInstall)==InstallerAction::None);
         assert(m.handle(UiEvent::QuickDisable)==InstallerAction::None);
-        assert(m.handle(UiEvent::QuickOverlay)==InstallerAction::None);
         assert(m.handle(UiEvent::Back)==InstallerAction::None);
         assert(m.page==InstallerPage::Controls && m.selected==group+1);
     }
@@ -591,13 +610,13 @@ int main(){
     assert(m.selected_control()==ControlId::Count);
     m.settings={};
     assert(m.handle(UiEvent::QuickInstall)==InstallerAction::None);
-    assert(m.handle(UiEvent::Back)==InstallerAction::None && m.page==InstallerPage::Home && m.selected==3);
-    m.selected=5;const auto unchanged=m.settings;
+    assert(m.handle(UiEvent::Back)==InstallerAction::None && m.page==InstallerPage::Home && m.selected==2);
+    m.selected=4;const auto unchanged=m.settings;
     assert(m.handle(UiEvent::Confirm)==InstallerAction::None && m.page==InstallerPage::Graphics && m.item_count()==6);
     assert(m.settings.camera_gain==unchanged.camera_gain && m.settings.texture_filtering==TextureFilter::Native);
     assert(m.handle(UiEvent::Down)==InstallerAction::None);
-    assert(m.handle(UiEvent::Back)==InstallerAction::None && m.page==InstallerPage::Home && m.selected==5);
-    m.selected=5;
+    assert(m.handle(UiEvent::Back)==InstallerAction::None && m.page==InstallerPage::Home && m.selected==4);
+    m.selected=4;
     assert(m.handle(UiEvent::Confirm)==InstallerAction::None && m.page==InstallerPage::Graphics);
     assert(m.handle(UiEvent::Right)==InstallerAction::SaveSettings && m.settings.texture_filtering==TextureFilter::Bilinear);
     m.selected=2;assert(m.handle(UiEvent::Confirm)==InstallerAction::None);
@@ -615,18 +634,18 @@ int main(){
     m.selected=unsigned(GraphicsId::Reset);
     assert(m.handle(UiEvent::Confirm)==InstallerAction::None);
     m.settings.language=Language::Russian;assert(m.item_label(0)=="Фильтрация текстур");
-    assert(m.handle(UiEvent::Back)==InstallerAction::None && m.page==InstallerPage::Home && m.selected==5);
-    m.selected=8;assert(m.handle(UiEvent::Left)==InstallerAction::SaveSettings && m.settings.language==Language::English);
+    assert(m.handle(UiEvent::Back)==InstallerAction::None && m.page==InstallerPage::Home && m.selected==4);
+    m.selected=7;assert(m.handle(UiEvent::Left)==InstallerAction::SaveSettings && m.settings.language==Language::English);
     assert(m.handle(UiEvent::Confirm)==InstallerAction::SaveSettings && m.settings.language==Language::Russian);
     assert(m.handle(UiEvent::Right)==InstallerAction::SaveSettings && m.settings.language==Language::English);
-    m.selected=9;assert(m.handle(UiEvent::Confirm)==InstallerAction::Exit);
-        m.selected=4;m.handle(UiEvent::Confirm);assert(m.page==InstallerPage::Diagnostics);
+    m.selected=8;assert(m.handle(UiEvent::Confirm)==InstallerAction::Exit);
+    m.selected=3;m.handle(UiEvent::Confirm);assert(m.page==InstallerPage::Diagnostics);
     assert(m.handle(UiEvent::QuickDisable)==InstallerAction::None);
     assert(m.handle(UiEvent::Calibrate)==InstallerAction::None);
     m.diagnostic.sensors=1;assert(m.handle(UiEvent::Calibrate)==InstallerAction::Calibrate);
     assert(m.handle(UiEvent::Confirm)==InstallerAction::SaveSettings && m.settings.gyro_enabled);
     m.handle(UiEvent::Back);assert(m.page==InstallerPage::Home);
-    assert(m.handle(UiEvent::QuickOverlay)==InstallerAction::InstallOverlay);
+    assert(m.handle(UiEvent::QuickInstall)==InstallerAction::InstallGame);
     assert(m.handle(UiEvent::Exit)==InstallerAction::Exit);
     m.installation_result("Installed RE4 overlay. Open the existing Uberhand menu.");
     assert(m.status==InstallerStatus::OverlayInstalled);
@@ -639,7 +658,7 @@ int main(){
     assert(!m.allow_installation(false,false) && m.status==InstallerStatus::Failed);
     assert(!m.allow_installation(true,true) && m.status==InstallerStatus::GameRunning);
     assert(m.allow_installation(true,false));
-    m.page=InstallerPage::Home;m.selected=7;
+    m.page=InstallerPage::Home;m.selected=6;
     m.handle(UiEvent::Confirm);assert(m.page==InstallerPage::Updates && m.item_count()==3);
     assert(m.handle(UiEvent::QuickInstall)==InstallerAction::None);
     assert(m.handle(UiEvent::Confirm)==InstallerAction::CheckUpdates);

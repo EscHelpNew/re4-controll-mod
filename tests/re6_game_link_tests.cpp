@@ -7,12 +7,14 @@
 namespace {
 constexpr u64 base=0x100000;
 std::array<u8,0x50000> memory{};
+bool version_process_race=false;
 u64 pid=42,title=re6::profile::title_id,mapping_count=1;
 unsigned attach_result=0,writes=0,reads=0,fail_write=0;
 bool correct_build=true;
 std::vector<std::size_t> sizes;
 re6::SharedControl snapshot(){re6::SharedControl c{};std::memcpy(&c,memory.data()+8,sizeof(c));return c;}
 void reset(){
+    version_process_race=false;
     memory.fill(0);pid=42;title=re6::profile::title_id;mapping_count=1;
     attach_result=writes=reads=fail_write=0;correct_build=true;sizes.clear();
     auto c=re6::initial_shared_control();c.status=1;c.capabilities=re6::kCapabilityFiltering;c.sequence=4;
@@ -34,11 +36,50 @@ Result test_dispatch(Service*,unsigned cmd,const void* in,std::size_t,void* out,
     assert(cmd==65102||cmd==65103);
     struct Range{u64 address,size;};const auto r=*static_cast<const Range*>(in);
     assert(r.address>=base&&r.address-base+r.size<=memory.size());auto* p=memory.data()+r.address-base;
-    if(cmd==65102){++reads;std::memcpy(const_cast<void*>(args.buffers[0].data),p,r.size);}
+    if(cmd==65102){++reads;
+        if(version_process_race&&r.address==base+8+128){++pid;version_process_race=false;}std::memcpy(const_cast<void*>(args.buffers[0].data),p,r.size);}
     else{++writes;sizes.push_back(r.size);if(writes==fail_write)return 5;std::memcpy(p,args.buffers[0].data,r.size);}
     return 0;
 }
+void loaded_module_version_cases(){
+    Re6GameLink version_link;
+    auto install=[](const char* version){struct Wire {char marker[16];u32 abi,game;char version[16];} record{};
+        static_assert(sizeof(record)==40);std::memcpy(record.marker,"REMOD_VERSION_1",16);record.abi=1;record.game=6;
+        std::memcpy(record.version,version,std::min(std::strlen(version),sizeof(record.version)));
+        std::memcpy(memory.data()+8+128,&record,sizeof(record));};
+    for(const char* value:{"0.28.38","0.27.9"}){
+        reset();install(value);version_link.initialize();assert(version_link.connect());
+        assert(version_link.module_version==value&&writes==0);version_link.close();assert(version_link.module_version.empty());
+    }
+    for(const char* value:{"","0.28","0.28.38-beta","00.28.38","0.28.038","0.28.38\n","1111111111111111"}){
+        reset();install(value);version_link.initialize();assert(version_link.connect());
+        assert(version_link.module_version.empty()&&writes==0);version_link.close();
+    }
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    ++pid;assert(version_link.current_module_version().empty());version_link.close();
+    reset();install("0.27.9");version_process_race=true;version_link.initialize();
+    assert(!version_link.connect()&&version_link.current_module_version().empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    ++pid;title=1;assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    memory.fill(0);assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    reset();install("0.27.9");version_link.initialize();assert(version_link.connect());
+    auto pending=snapshot();pending.status=0;std::memcpy(memory.data()+8,&pending,sizeof(pending));
+    assert(!version_link.connect()&&version_link.module_version.empty());version_link.close();
+    for(unsigned byte:{0u,15u,16u,20u,32u}){
+        reset();install("0.27.9");memory[8+128+byte]^=1;
+        version_link.initialize();assert(version_link.connect()&&version_link.current_module_version().empty());
+        assert(writes==0);version_link.close();
+    }
+    // A plausible version never authorizes an incompatible control block.
+    reset();install("0.28.38");auto incompatible=snapshot();incompatible.capabilities=0;
+    std::memcpy(memory.data()+8,&incompatible,sizeof(incompatible));version_link.initialize();
+    assert(!version_link.connect()&&version_link.current_module_version().empty());
+    assert(writes==0);version_link.close();
+}
+
 int main(){
+    loaded_module_version_cases();
     reset();Re6GameLink link;link.initialize();assert(link.connect());
     assert(link.diagnostics.sampler_overrides==7);
     re6::Settings s;s.texture_filtering=re6::TextureFilter::Af8x;

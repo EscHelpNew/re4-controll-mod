@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.28.38 (local RE5 model candidate)
+
+### Added
+
+- Display the actual loaded module version separately from the overlay version in RE4, RE5 and legacy RE6 overlays; older unreadable versions show unknown.
+- One complete **Install mod and overlay** action for RE4/RE5, retaining the existing atomic bundle and rollback.
+
+### Fixed
+
+- Select RE5 forearms and hands from native skeleton/mesh data instead of two exact model counts. Preserve authored visibility and LOD, omit unrelated body surfaces, and return unsupported anatomy coherently to native drawing.
+- Reject reuse of a first-person draw when selected native descriptors or indices change within the same frame.
+- Compute the neutral weapon locator from authored local bone transforms, preserving the live animated muzzle and native shot. Match native LOD rounding under the Switch compiler.
+
+Original-model and callback checks do not establish successful console presentation. RE5 first-person visuals and the separate RE4 defect remain unverified.
+
 ## 0.28.37 (local RE5 projection candidate)
 
 ### Fixed

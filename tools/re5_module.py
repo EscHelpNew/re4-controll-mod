@@ -104,6 +104,11 @@ def stage_layout(stage):
         '    __re5_camera_end__ = .;\n'
         '    ASSERT(__re5_camera_start__ - __re5_control_start__ == 688, "RE5 camera offset changed");\n'
         '    ASSERT(__re5_camera_end__ - __re5_camera_start__ == 5808, "RE5 camera ABI1 size changed");\n'
+        '    __re5_version_start__ = .;\n'
+        '    KEEP(*(.data.re5version))\n'
+        '    __re5_version_end__ = .;\n'
+        '    ASSERT(__re5_version_start__ - __re5_control_start__ == 6496, "RE5 module version offset changed");\n'
+        '    ASSERT(__re5_version_end__ - __re5_version_start__ == 40, "RE5 module version size changed");\n'
         '    . = ALIGN(16);')
     linker.write_text(_replace_once(linker.read_text(), original, replacement, 'RE5 shared layout'), encoding='utf-8')
 

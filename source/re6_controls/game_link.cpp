@@ -1,4 +1,5 @@
 #include "game_link.hpp"
+#include "re4/module_version.hpp"
 #include "re6/profile.hpp"
 #include <array>
 #include <algorithm>
@@ -22,6 +23,12 @@ Result re6_write(Service* s,u64 address,const void* in,std::size_t size){
 bool re6_ready(const re6::SharedControl& c){return !std::memcmp(c.marker,re6::kSharedMarker,16)
     &&c.abi==re6::kSharedAbi&&c.status==1&&c.capabilities==re6::kCapabilityFiltering&&!c.reserved;}
 }
+const std::string& Re6GameLink::current_module_version(){
+    if(module_version.empty())return module_version;
+    u64 current=0;
+    if(!process_||!info_ready_||R_FAILED(pmdmntGetApplicationProcessId(&current))||current!=process_)module_version.clear();
+    return module_version;
+}
 void Re6GameLink::initialize(){
     info_ready_=R_SUCCEEDED(pminfoInitialize());
     if(R_FAILED(smGetService(&service_,"dmnt:cht")))message=tr("Debug service unavailable","Сервис отладки недоступен");
@@ -29,10 +36,10 @@ void Re6GameLink::initialize(){
 void Re6GameLink::close(){
     if(serviceIsActive(&service_))serviceClose(&service_);
     if(info_ready_)pminfoExit();
-    info_ready_=false;process_=address_=0;
+    info_ready_=false;process_=address_=0;module_version.clear();
 }
 bool Re6GameLink::connect(){
-    address_=process_=0;diagnostics={};details.clear();u64 pid=0,title=0;
+    address_=process_=0;module_version.clear();diagnostics={};details.clear();u64 pid=0,title=0;
     if(!info_ready_||R_FAILED(pmdmntGetApplicationProcessId(&pid))||R_FAILED(pminfoGetProgramId(&title,pid))
         ||title!=re6::profile::title_id){message=tr("Start Resident Evil 6","Запустите Resident Evil 6");return false;}
     if(!serviceIsActive(&service_)||R_FAILED(serviceDispatch(&service_,65003))){
@@ -64,7 +71,17 @@ bool Re6GameLink::connect(){
                     if(!re6_ready(c))continue;
                     re6::Settings applied;
                     if(!re6::decode_settings(c.settings,sizeof(c.settings),applied))continue;
-                    address_=m.addr+page+j;process_=pid;diagnostics=c;
+                    const auto candidate=m.addr+page+j;
+                    constexpr auto version_offset=sizeof(re6::SharedControl);
+                    static_assert(version_offset==128);
+                    re4::ModuleVersionRecord version{};std::string loaded_version;
+                    if(candidate-m.addr<=m.size&&version_offset+sizeof(version)<=m.size-(candidate-m.addr)
+                        &&R_SUCCEEDED(re6_read(&service_,candidate+version_offset,&version,sizeof(version))))
+                        loaded_version=re4::module_version_text(version,6);
+                    u64 current_pid=0,current_title=0;
+                    if(R_FAILED(pmdmntGetApplicationProcessId(&current_pid))||current_pid!=pid
+                        ||R_FAILED(pminfoGetProgramId(&current_title,current_pid))||current_title!=re6::profile::title_id)return false;
+                    address_=candidate;process_=pid;diagnostics=c;module_version=loaded_version;
                     char text[448];std::snprintf(text,sizeof(text),
                         "RE6 abi=%u sequence=%u applied=%u source=%u frames=%llu\nfilter=%u samplers=%u overrides=%u",
                         c.abi,c.sequence,c.applied_sequence,c.settings_source,(unsigned long long)c.frames,
@@ -83,10 +100,10 @@ bool Re6GameLink::apply(const re6::Settings& settings){
     if(!address_&&!connect())return false;
     Re6Metadata metadata{};
     if(R_FAILED(serviceDispatchOut(&service_,65002,metadata))||!re6_supported(metadata)||metadata.pid!=process_){
-        address_=process_=0;message=tr("Game restarted. Reconnect","Игра перезапущена. Подключитесь заново");return false;}
+        address_=process_=0;module_version.clear();message=tr("Game restarted. Reconnect","Игра перезапущена. Подключитесь заново");return false;}
     re6::SharedControl c{};
     if(R_FAILED(re6_read(&service_,address_,&c,sizeof(c)))||!re6_ready(c)){
-        address_=process_=0;message=tr("Connection lost","Связь потеряна");return false;}
+        address_=process_=0;module_version.clear();message=tr("Connection lost","Связь потеряна");return false;}
     if(settings.texture_filtering!=re6::TextureFilter::Native&&!(c.capabilities&re6::kCapabilityFiltering)){
         message=tr("Update the RE6 module","Обновите модуль RE6");return false;}
     std::uint8_t bytes[re6::kSettingsBytes];

@@ -1,6 +1,7 @@
 #define TESLA_INIT_IMPL
 #include <tesla.hpp>
 #include "game_link.hpp"
+#include "re4/module_version.hpp"
 #include "storage.hpp"
 #include "re4/graphics_preview_image.hpp"
 #include <array>
@@ -9,11 +10,20 @@
 namespace {
 Re6GameLink link;
 re6::Settings settings;
+bool settings_persisted=false;
 std::string note;
 const char* tr(const char* en, const char* ru) {
     return settings.language == re6::Language::Russian ? ru : en;
 }
 const char* mount_error() { return tr("Could not mount SD card", "Не удалось подключить SD"); }
+const char* load_error(){return tr("Could not load settings from SD. Defaults are not saved.","Не удалось загрузить настройки с SD. Исходные настройки не сохранены.");}
+void connect_saved_settings(){
+    link.language=settings.language;
+    const bool connected=link.connect();
+    if(!re6_overlay_storage::ready())note=mount_error();
+    else if(!settings_persisted)note=load_error();
+    else{if(connected)link.apply(settings);note=link.message;}
+}
 bool change(re6::Settings candidate) {
     candidate.anti_aliasing=re6::AntiAliasing::Native;
     if (!re6_overlay_storage::ready()
@@ -21,7 +31,7 @@ bool change(re6::Settings candidate) {
         note = tr("Could not save settings to SD", "Не удалось сохранить настройки на SD");
         return false;
     }
-    settings = candidate;
+    settings = candidate;settings_persisted=true;
     link.language = settings.language;
     link.apply(settings);
     note = link.message;
@@ -33,7 +43,13 @@ class DescriptionFrame : public tsl::elm::OverlayFrame {
     bool graphics_preview_ = false;
     graphics_preview::Topic graphics_topic_ = graphics_preview::Topic::Filtering;
     int graphics_x_ = 64;
+    std::string context_subtitle_;
 public:
+    void setSubtitle(const std::string& value){
+        context_subtitle_=value==re4::kVersion?"":value;
+        OverlayFrame::setSubtitle(value);
+    }
+
     DescriptionFrame() : OverlayFrame(tr("RE6 Graphics", "Графика RE6"), "") {}
     void set_help(const char* value) { description_ = value; }
     void set_graphics_preview(bool enabled) { graphics_preview_ = enabled; }
@@ -48,6 +64,9 @@ public:
         }
     }
     void draw(tsl::gfx::Renderer* renderer) override {
+        auto caption=re4::module_versions_caption(link.current_module_version(),settings.language==re6::Language::Russian);
+        if(!context_subtitle_.empty())caption+="\n"+context_subtitle_;
+        OverlayFrame::setSubtitle(caption);
         OverlayFrame::draw(renderer);
         renderer->drawRect(20, help_y_ - 21, tsl::cfg::FramebufferWidth - 40, 1, a(0xF93B));
         renderer->drawString(description_.c_str(), false, 20, help_y_, 16, a(tsl::style::color::ColorDescription));
@@ -148,12 +167,7 @@ public:
         connect_ = new tsl::elm::ListItem("Connect to RE6", "A");
         connect_->setClickListener([this](u64 keys) {
             if (!(keys & HidNpadButton_A)) return false;
-            if (!re6_overlay_storage::ready()) note = mount_error();
-            else {
-                link.language = settings.language;
-                if (link.connect()) link.apply(settings);
-                note = link.message;
-            }
+            connect_saved_settings();
             update(); return true;
         });
         language_ = new tsl::elm::ListItem("Language");
@@ -187,19 +201,17 @@ public:
 class GraphicsOverlay : public tsl::Overlay {
 public:
     void initServices() override {
-        settings = {}; note.clear();
+        settings = {};settings_persisted=false;note.clear();
         const bool mounted = re6_overlay_storage::mount();
         if (mounted) {
             mkdir("r6ovl:/config", 0777); mkdir("r6ovl:/config/re4-controls", 0777);
             re6::Settings loaded;
-            if (re6::load_settings_file(re6_overlay_storage::settings_path, loaded)) settings = loaded;
+            settings_persisted=re6::load_settings_file(re6_overlay_storage::settings_path,loaded);
+            if(settings_persisted)settings=loaded;
         }
         settings.anti_aliasing=re6::AntiAliasing::Native;
         link.language = settings.language; link.initialize();
-        if (mounted) {
-            if (link.connect()) link.apply(settings);
-            note = link.message;
-        } else note = mount_error();
+        connect_saved_settings();
     }
     void exitServices() override { link.close(); re6_overlay_storage::close(); }
     std::unique_ptr<tsl::Gui> loadInitialGui() override { return initially<MainGui>(); }

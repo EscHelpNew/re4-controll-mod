@@ -299,15 +299,32 @@ Matrix product(const Matrix& a,const Matrix& b){
  return result;
 }
 bool bind(const fps_mesh::Resource& r,unsigned logical,Matrix& result,unsigned& index, fps_probe::Core trace={}){
- std::uint8_t j=255,live=255;Address map=0;
- if(logical>255||!trace.get(r.rmodel,0x160+logical,j)||j>=r.bone_count
-  ||!trace.get(r.model,0x8d0,map)||!trace.get(map,logical,live)||j!=live)return trace.reject();
- Matrix inverse{};if(!trace.get(r.inverse_bind,j*sizeof(Matrix),inverse)||!affine(inverse))return trace.reject();
- re4::ViewMatrix3x4 transposed{};double restored[3][4];
- for(unsigned i=0;i<3;++i)for(unsigned k=0;k<4;++k)transposed.m[i][k]=inverse.m[k][i];
- if(!re4::viewmodel_detail::inverse(transposed,restored))return trace.reject();
- result={};for(unsigned i=0;i<3;++i)for(unsigned k=0;k<4;++k)result.m[k][i]=float(restored[i][k]);
- result.m[3][3]=1;index=j;return trace.check(affine(result));
+ std::uint8_t joint=255,live=255;Address map=0,locals=0;
+ if(logical>255||!trace.get(r.rmodel,0x160+logical,joint)||joint>=r.bone_count
+  ||!trace.get(r.model,0x8d0,map)||!trace.get(map,logical,live)||joint!=live
+  ||!trace.get(r.rmodel,0x80,locals)||!trace.range(locals,r.bone_count*sizeof(Matrix)))return trace.reject();
+ // Inverse skinning matrices also decode quantized vertex positions. The
+ // native joint setup takes its authored locals from the separate +80 table.
+ // A logical ID can be shared by multiple physical joints, including WP02's roots.
+ std::array<std::uint8_t,255> path{};unsigned depth=0;
+ for(auto current=joint;current!=255;){
+  if(current>=r.bone_count||depth>=r.bone_count)return trace.reject();
+  path[depth++]=current;
+  if(!trace.get(r.hierarchy,current*24+1,current))return trace.reject();
+ }
+ Matrix world{};for(unsigned i=0;i<4;++i)world.m[i][i]=1;
+ while(depth){
+  Matrix local{};if(!trace.get(locals,path[--depth]*sizeof(Matrix),local)||!affine(local))return trace.reject();
+  // Native bind-pose FK composes a local quaternion with its parent. A
+  // mirrored, scaled or sheared local cannot represent that rotation.
+  const Vec right{local.m[0][0],local.m[0][1],local.m[0][2]},up{local.m[1][0],local.m[1][1],local.m[1][2]},back{local.m[2][0],local.m[2][1],local.m[2][2]};
+  using namespace re5::camera_detail;
+  const auto residual=subtract(cross(right,up),back);
+  if(std::fabs(dot(right,right)-1)>.001f||std::fabs(dot(up,up)-1)>.001f||std::fabs(dot(right,up))>.001f
+   ||dot(residual,residual)>.000001f)return trace.reject();
+  world=product(local,world);
+ }
+ result=world;index=joint;return trace.check(affine(result));
 }
 bool descriptor(Address table,Address& object, fps_probe::Core trace={}){
  // The virtual getter for each admitted uWeapon class is a leaf
@@ -435,7 +452,8 @@ struct Slot {
  Matrix world_view{},weapon_view{},projection{};
  std::uint64_t generation=0,presentation_epoch=0;
  Scene transition_scene{};re4::ViewmodelTransition transition;
- fps_mesh::Subset subset{};
+ // The first submitted list is immutable until the next native frame.
+ fps_mesh::Subset submitted_subset{},repeat_subset{};
 } slots[2];
 bool route(Slot& slot,Address core, fps_probe::Core trace={}){
  Address expected=0,table=0,jobs=0;unsigned workers=0;std::uint8_t serial=0;
@@ -511,8 +529,9 @@ bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,st
   slot.transition.reset();slot.generation=p.frame.generation;slot.presentation_epoch=p.frame.presentation_epoch;slot.transition_scene=p.scene;
  }
  re4::ViewmodelSample placement;Bore source;Matrix presentation,world;
+ auto& subset=repeated?slot.repeat_subset:slot.submitted_subset;
  if(!bore(p,body,gun,source,trace)||!slot.transition.update({{p.actor,p.weapon,p.frame.generation},p.frame.frame,p.frame.tick,mode(p.action),true},placement)
-  ||!optical_view(sample.pose,world,trace)||!view(cam,world,source,placement.aim,presentation,trace)||!fps_mesh::build(body,shaders,slot.subset,trace))return trace.reject();
+  ||!optical_view(sample.pose,world,trace)||!view(cam,world,source,placement.aim,presentation,trace)||!fps_mesh::build(body,shaders,presentation,body_bounds,subset,trace))return trace.reject();
  Pass live;
  if(!identify(p.command,p.manager,p.view,live,trace)||!same(live,p)||!current(sample.sources,trace))return trace.reject();
  // The full native copy contains the camera, viewport, dirty flags, cached
@@ -524,7 +543,7 @@ bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,st
   ||!trace.write_range(p.command+0x118,0x218+uniforms*16)
   ||!trace.write_range(p.command+0x10330+p.depth*0x10218,3*0x10218))return trace.reject();
  const auto bytes=0x218+uniforms*16;auto* live_state=reinterpret_cast<void*>(p.command+0x118);
- if(repeated&&slot.live_receipt.load(std::memory_order_acquire)==receipt&&slot.state_size==bytes&&!std::memcmp(slot.native_state.data(),live_state,bytes)
+ if(repeated&&slot.submitted_subset.same_submission(subset)&&slot.live_receipt.load(std::memory_order_acquire)==receipt&&slot.state_size==bytes&&!std::memcmp(slot.native_state.data(),live_state,bytes)
   &&!std::memcmp(&slot.world_view,&world,sizeof(world))&&!std::memcmp(&slot.weapon_view,&presentation,sizeof(presentation))
   &&!std::memcmp(&slot.projection,&cam.projection,sizeof(cam.projection))){
   std::memcpy(live_state,slot.world_state.data(),bytes);return true;
@@ -532,7 +551,7 @@ bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,st
  // A prior pair already belongs to this native frame. An incompatible
  // second pass must retain native forwarding and cannot append another pair.
  if(repeated)return trace.reject();
- Gpu g;if(!gpu(p,body,slot.subset,g,trace))return trace.reject();
+ Gpu g;if(!gpu(p,body,subset,g,trace))return trace.reject();
  auto set=[&](const Matrix& v,Address start,Address end){
   set_cursor(p.command,start,end);api.view(p.command,&v,&cam.projection,&cam.rect,cam.distance);set_cursor(p.command,prior[0],prior[1]);
   Address planes=0,matrices=0;
@@ -545,7 +564,9 @@ bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,st
  api.pop(p.command,1);if(!world_ready)return trace.reject();
  api.push(p.command,1);
  const bool weapon_ready=set(presentation,g.set_begin,g.set_end);
- const bool committed=weapon_ready&&displayed[p.frame.player.local_player].publish({p.actor,p.camera,p.frame.player.command,p.renderer,p.scene,p.view,p.serial,
+ std::array<float,3> command_eye{};
+ const bool committed=weapon_ready&&trace.get(p.command,0x264,command_eye)
+  &&fps_mesh::still_visible(p.actor,subset.visibility,command_eye,body_bounds,trace)&&displayed[p.frame.player.local_player].publish({p.actor,p.camera,p.frame.player.command,p.renderer,p.scene,p.view,p.serial,
   p.frame.frame,p.frame.generation,receipt,world,cam.projection,sample.sources});
  if(committed){submit(body,p.command,g.model,body_bounds);submit(gun,p.command,gun.rmodel,gun_bounds);}
  api.pop(p.command,1);

@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
         else if(down&HidNpadButton_A)action=model.handle(Key::Confirm);
         else if(down&HidNpadButton_L)action=model.handle(Key::PreviousGame);
         else if(down&HidNpadButton_R)action=model.handle(Key::NextGame);
-        else if(down&HidNpadButton_ZR)action=model.handle(Key::QuickOverlay);
+        else if(down&HidNpadButton_ZR)action=model.handle(Key::QuickInstall);
         else if(down&HidNpadButton_Minus)action=model.handle(Key::QuickDisable);
         else if(down&HidNpadButton_Y)action=model.handle(model.y_shortcut());
         else if(down&HidNpadButton_X)action=model.handle(model.x_shortcut());
@@ -279,8 +279,7 @@ int main(int argc, char** argv) {
             if(action==re4::InstallerAction::InstallUpdate)updater->install();
             if(action==re4::InstallerAction::CancelUpdate)updater->cancel();
         }
-        if(action==re4::InstallerAction::InstallGame || action==re4::InstallerAction::InstallOverlay
-           || action==re4::InstallerAction::DisableGame){
+        if(action==re4::InstallerAction::InstallGame || action==re4::InstallerAction::DisableGame){
             journal.note("mod_action_begin",unsigned(action));
             u64 running_pid=0,running_title=0;
             const Result pm=pmdmntInitialize(),info=pminfoInitialize();
@@ -292,8 +291,7 @@ int main(int argc, char** argv) {
             if(allowed && action==re4::InstallerAction::DisableGame)
                 model.installation_result(re4::disable_game_files("sdmc:",model.game));
             else if(allowed && R_SUCCEEDED(romfsInit())){
-                model.installation_result(action==re4::InstallerAction::InstallOverlay
-                    ?re4::install_overlay_only("romfs:","sdmc:",model.game):re4::install_game_files("romfs:","sdmc:",model.game));
+                model.installation_result(re4::install_game_files("romfs:","sdmc:",model.game));
                 romfsExit();
             }else if(allowed){model.status=re4::InstallerStatus::Failed;model.detail="Bundled game files unavailable";}
             if(R_SUCCEEDED(info))pminfoExit();

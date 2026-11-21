@@ -151,6 +151,9 @@ namespace {void test_Re5CameraFollow(void* owner,float dt){re5_follow_test::nati
 unsigned review_failures=0;
 void review_check(bool pass,const char* message){if(!pass){std::fprintf(stderr,"FINAL REVIEW: %s\n",message);++review_failures;}}
 int main(){
+ assert(!std::memcmp(module_version_record.marker,"REMOD_VERSION_1",16));
+ assert(module_version_record.abi==1&&module_version_record.game==5);
+ assert(!std::strcmp(module_version_record.version,"0.28.38"));
  std::vector<std::uint8_t> main(re5::profile::main_size),sdk(re5::profile::sdk_size),manager(0x450),cam0(0x100),cam1(0x100),renderer(0x106F6A0),target(0x648),light(0x180),shadow0(0x250),shadow1(0x250);
 #ifdef RE5_TEST_LEGACY
  constexpr auto tested_build=re5::profile::Build::Legacy;

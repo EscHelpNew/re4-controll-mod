@@ -512,9 +512,12 @@ void InstallerRenderer::draw(const InstallerModel& m){
         :m.status==InstallerStatus::Failed||m.status==InstallerStatus::Conflict||m.status==InstallerStatus::GameRunning;
     p.text(m.status_text(),55,632,21,error?red:cream,1170);
     p.fill({52,665,1176,1},line);
-    p.text(tr(m,"UP/DOWN: select    A: confirm    LEFT/RIGHT: change    B: back    +: exit",
-                "Вверх/вниз: выбор    A: подтвердить    Влево/вправо: изменить    B: назад    +: выход"),
-           55,682,16,muted,1170);
+    const char* footer=m.page==InstallerPage::Home && !re6
+        ?tr(m,"UP/DOWN: select    A: confirm    LEFT/RIGHT: change    ZR: install    -: disable    B: back    +: exit",
+              "Вверх/вниз: выбор    A: подтвердить    Влево/вправо: изменить    ZR: установить    -: отключить    B: назад    +: выход")
+        :tr(m,"UP/DOWN: select    A: confirm    LEFT/RIGHT: change    B: back    +: exit",
+              "Вверх/вниз: выбор    A: подтвердить    Влево/вправо: изменить    B: назад    +: выход");
+    p.text(footer,55,682,16,muted,1170);
     if(p.hidden)SDL_RenderReadPixels(p.renderer,nullptr,SDL_PIXELFORMAT_RGBA32,p.preview.data(),width*4);
     SDL_RenderPresent(p.renderer);
 }

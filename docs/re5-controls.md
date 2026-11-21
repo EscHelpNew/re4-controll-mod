@@ -1,4 +1,4 @@
-# Resident Evil 5 controls — 0.28.37 projection candidate
+# Resident Evil 5 controls — 0.28.38 model candidate
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
@@ -13,47 +13,40 @@ requested eye-level view with separate arms/weapon is not working in that
 test. Runtime admission and rendering are under investigation; host results
 do not establish successful console presentation.
 
-Version 0.28.37 corrects a native camera field mismatch. The 0.28.36
-capture now passes model and material preparation, then stops at the
-perspective check. The adapter read the inverse view at payload `B0`
-as a projection. Both original setters, their getters and the shader
-reflection independently place the unchanged native projection at `F0`.
-The camera block is 108 words; input view is at `70`, inverse view at
-`B0`, projection at `F0` and inverse projection at `130`. The update
-keeps the native projection and finite/perspective checks. A rigid
-presentation adjustment accounts for the actual lens offsets; the HUD
-still projects the native hit, which can be offset by parallax or lens
-shift. The full
-module and matching overlay use proof counts 5968 (core) and 10877
-(full); older FPS counts remain rejected. Hardware visuals remain
-unverified.
+Version **0.28.38** removes the exact bone/primitive-count restriction that
+rejected Chris's default-costume body in the 0.28.37 console capture. Forearms
+and hands are selected from the live hierarchy, bind data and skin weights.
+Native visibility and LOD remain authoritative. Unsupported or incomplete
+anatomy returns the whole pair to native rendering before partial submission.
 
-Version0.28.36 corrects the next captured failure: standard RE5 materials can
-have no optional effect directory and four disabled optional technique slots
-while their ordinary shader continues to draw. The0.28.35 capture passed the
-renderer check, then rejected that valid state in all 107 captured render
-rejections. Both original default player material sets confirm the authored
-null directory. The candidate preserves ordinary parameter bounds and
-qualifies optional GPU copies only for active techniques that need them.
-Install the full module and reopen the 0.28.36 overlay; new proof counts 5904 (core)
-and 10813 (full) deliberately reject older FPS modules. Console appearance
-after this correction is still unverified.
+The production selector was replayed against original Normal/Plain/Armor
+resources at all three native LODs: 28 of 33 combinations were admitted. The
+five conservative native fallbacks are a separate head-only accessory and two
+Sheva low-detail variants with invalid explicit weights under the existing
+contract. This is an offline qualification result, not console visual acceptance.
+The installed legacy game and Russian translation are preserved.
 
-Version0.28.35 corrects the exact RE5 rejection identified in the0.28.34
-capture: the live Switch renderer uses concrete table0x1AAB7C0 after its base
-constructor, while the candidate incorrectly required temporary base table
-0x1CD4560. Both originals have the same virtual scene implementation and worker
-layout. The strengthened profile separately authenticates this construction
-and dispatch. Install the complete matching module and reopen the35overlay;
-older first-person guard counts are deliberately rejected by this reader.
-This closes the captured admission failure, not console visual acceptance.
+The neutral gun locator now follows native local-bone transforms. Inverting
+the skinning matrix incorrectly included vertex decompression and displaced
+the reference in the original wp02 handgun. The live animated locator and native
+shot remain separate. LOD distance arithmetic retains native float rounding;
+a repeated frame must retain the exact submitted descriptors and indices.
 
-Version0.28.34 added opt-in evidence for the rejected0.28.33 presentation.
-With **Monitor** enabled, the existing bounded capture records camera-sample
-and scene outcomes separately, including a rejected source location and the
-last native value already read by that check. Records remain readable after
-pausing. Monitor starts Off; no new journal or background thread is added.
-The separate RE4 defect and RE5 presentation beyond the corrected renderer gate remain unverified.
+The earlier concrete-renderer, ordinary-material and projection corrections
+remain included. Current ABI2 verification counts are **6084 core / 10993 full**;
+mandatory controls remain 3145. Previous first-person counts are deliberately
+rejected by the matching reader. Install the complete matching bundle.
+
+Overlays now show their own version and the **actual loaded module version**
+separately. Older module formats without a readable version show unknown;
+version text does not authorize configuration writes. The installer exposes one
+**Install mod and overlay** action for each visible game.
+
+Monitor remains Off by default. Existing bounded observations remain readable
+after pausing and capture failures without adding a new journal or thread.
+Actual RE5 first-person presentation still needs console confirmation. The
+separate RE4 first-person defect remains open and its investigation is deferred
+at the user's request.
 
 The0.28.33 implementation attempts visible native arms and the current qualified
 weapon through the existing **First-person view** switch. Ordinary hold and
@@ -91,10 +84,10 @@ main and translation are preserved; the installer does not replace game archives
    manual app update replace `re4-controls.nro`, `bridge.nro` and `game.nro` from
    the same release; the latter two are in `re4-controls-sd.zip`.
 2. Fully close RE5 through **HOME → X → Close**. Open RE Controls, select **RE5**
-   with **L/R**, then **Install / update mod**.
+   with **L/R**, then **Install mod and overlay**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check candidate version **0.28.37**.
+   update to unload any cached older copy. Check overlay and loaded-module versions **0.28.38**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

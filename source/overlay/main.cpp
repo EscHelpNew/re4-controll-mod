@@ -3,6 +3,7 @@
 #include <sys/stat.h>
 #include <chrono>
 #include "game_link.hpp"
+#include "re4/module_version.hpp"
 #include "storage.hpp"
 #include "live_debug.hpp"
 #include "re4/settings_file.hpp"
@@ -18,6 +19,7 @@
 namespace {
 GameLink link;
 re4::Settings settings=re4::default_controls_profile();
+bool settings_persisted=false;
 re4::LaunchMode launch_mode=re4::LaunchMode::Normal;
 const char* launch_mode_path=re4::kOverlayLaunchModePath;
 std::string note;
@@ -29,6 +31,16 @@ void record_connection() {
         std::fprintf(file,"%s\n",link.details.c_str());std::fclose(file);
     }
 }
+const char* load_error(){return tr("Could not load settings from SD. Defaults are not saved.","Не удалось загрузить настройки с SD. Исходные настройки не сохранены.");}
+const char* mount_error() { return tr("Could not mount SD card", "Не удалось подключить SD"); }
+void connect_saved_settings(bool inspect=false){
+    link.language=settings.language;
+    const bool connected=link.connect();
+    if(inspect)record_connection();
+    if(!overlay_storage::ready())note=mount_error();
+    else if(!settings_persisted)note=load_error();
+    else{if(connected)link.apply(settings);note=link.message;}
+}
 void change_launch_mode(re4::LaunchMode next){
     launch_mode=next;overlay_debug::set_mode(next);
     const bool saved=overlay_storage::ready()&&re4::save_launch_mode(launch_mode_path,next);
@@ -38,6 +50,7 @@ void change(bool graphics_edited=false) {
     const bool saved=overlay_storage::ready() && (graphics_edited?
         re4::save_edited_graphics(overlay_storage::settings_path,settings):
         re4::save_profiled_settings(overlay_storage::settings_path,settings));
+    if(saved)settings_persisted=true;
     link.language=settings.language;
     link.apply(settings);
     note=saved?link.message:tr("Could not save settings to SD","Не удалось сохранить настройки на SD");
@@ -45,7 +58,7 @@ void change(bool graphics_edited=false) {
 void apply_profile(re4::ProfileDomain domain,re4::ProfileKind next){
     const auto result=overlay_storage::ready()?re4::switch_profile(overlay_storage::settings_path,settings,domain,next):
         re4::ProfileResult::SaveFailed;
-    if(result==re4::ProfileResult::Applied){link.language=settings.language;link.apply(settings);}
+    if(result==re4::ProfileResult::Applied){settings_persisted=true;link.language=settings.language;link.apply(settings);}
     note=re4::profile_result_text(result,settings.language);
 }
 class DescriptionFrame : public tsl::elm::OverlayFrame {
@@ -58,7 +71,13 @@ class DescriptionFrame : public tsl::elm::OverlayFrame {
     bool grenade_preview_=false;
     graphics_preview::Topic graphics_topic_=graphics_preview::Topic::Filtering;
     int graphics_x_=64;
+    std::string context_subtitle_;
 public:
+    void setSubtitle(const std::string& value){
+        context_subtitle_=value==re4::kVersion?"":value;
+        OverlayFrame::setSubtitle(value);
+    }
+
     DescriptionFrame():OverlayFrame("RE4 Controls",std::string(re4::kVersion)+" - Control settings"){}
     void set_help(const char* text){description_=text;}
     void set_preview(bool enabled){preview_=enabled;}
@@ -76,6 +95,9 @@ public:
         }
     }
     void draw(tsl::gfx::Renderer* renderer)override{
+        auto caption=re4::module_versions_caption(link.current_module_version(),settings.language==re4::Language::Russian);
+        if(!context_subtitle_.empty())caption+="\n"+context_subtitle_;
+        OverlayFrame::setSubtitle(caption);
         OverlayFrame::draw(renderer);
         renderer->drawRect(20,help_y_-21,tsl::cfg::FramebufferWidth-40,1,a(tsl::style::color::ColorDescription));
         if(grenade_preview_){
@@ -528,9 +550,7 @@ public:
         status_=new tsl::elm::ListItem("Connect to game","A");
         status_->setClickListener([](u64 keys){
             if(!(keys&HidNpadButton_A))return false;
-            link.language=settings.language;const bool connected=link.connect();record_connection();
-            if(connected)link.apply(settings);
-            note=link.message;return true;
+            connect_saved_settings(true);return true;
         });
         controls_=new tsl::elm::ListItem("Controls");
         controls_->setClickListener([](u64 keys){
@@ -599,14 +619,16 @@ public:
 class ControlsOverlay:public tsl::Overlay{
     void initServices()override{
         launch_mode=re4::LaunchMode::Normal;
-        bool loaded=false;
+        settings=re4::default_controls_profile();settings_persisted=false;note.clear();
         if(overlay_storage::mount()){
             mkdir("r4ovl:/config",0777);mkdir("r4ovl:/config/re4-controls",0777);
-            loaded=re4::load_settings_file(overlay_storage::settings_path,settings);
+            re4::Settings candidate=settings;
+            settings_persisted=re4::load_settings_file(overlay_storage::settings_path,candidate);
+            if(settings_persisted)settings=candidate;
             re4::load_launch_mode(launch_mode_path,launch_mode);
         }else note=tr("Could not mount SD card","Не удалось подключить SD");
         link.language=settings.language;link.initialize();
-        if(loaded){link.apply(settings);note=link.message;}
+        connect_saved_settings();
         overlay_debug::share_link(&link);overlay_debug::set_mode(launch_mode);
     }
     void exitServices()override{overlay_debug::stop();launch_mode=re4::LaunchMode::Normal;overlay_debug::share_link(nullptr);link.close();overlay_storage::close();}

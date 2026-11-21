@@ -20,6 +20,9 @@ class GameLink {
         return language==re4::Language::Russian?russian:english;
     }
 public:
+    std::string module_version;
+    // Visible UI validation only; no worker or background game polling.
+    const std::string& current_module_version();
     re4::Language language=re4::Language::English;
     std::string details;
     std::string message = "Not connected";

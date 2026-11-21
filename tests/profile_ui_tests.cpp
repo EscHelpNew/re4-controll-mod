@@ -36,6 +36,7 @@ bool load_settings_file(const char* path,Settings& value){
 void GameLink::initialize(){}
 void GameLink::close(){}
 bool GameLink::connect(){return true;}
+const std::string& GameLink::current_module_version(){return module_version;}
 bool GameLink::apply(const re4::Settings& s){++sends;return re4::valid_settings(s);}
 bool GameLink::refresh_appearance(){appearance={};return false;}
 bool GameLink::refresh_popup(){popup_diagnostic=0;return false;}

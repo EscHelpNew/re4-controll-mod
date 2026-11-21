@@ -60,6 +60,138 @@ int main(){
    assert(first_person_matches(fps_image.data(),fps_image.size(),build));
    fps_image[at]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[at]^=1;
   }
+  // Independently pinned native skeleton/envelope/visibility operands from
+  // the paired original-image semantic audit; not obtained from the profile.
+  for(const auto& word:{std::pair<unsigned,unsigned>
+   {0xd06ea8u,0xb85303a8u},
+   {0xd06eacu,0xb9026668u},
+   {0xd06eb0u,0xb85343a8u},
+   {0xd06eb4u,0xb9026a68u},
+   {0xd06eb8u,0xb85383a8u},
+   {0xd06ebcu,0xb9026e68u},
+   {0xdc1228u,0x2d4006c0u},
+   {0xdc1238u,0xbd400ac2u},
+   {0xdc138cu,0x2d4006c0u},
+   {0xdc1390u,0xbd400ac2u},
+   {0xdc139cu,0xbd426663u},
+   {0xdc13a0u,0xbd426a64u},
+   {0xdc13a4u,0x1e233800u},
+   {0xdc13a8u,0xbd426e65u},
+   {0xdc13acu,0x1e243821u},
+   {0xdc13b0u,0x1e253842u},
+   {0xdc13b4u,0x1e200800u},
+   {0xdc13b8u,0x1e210821u},
+   {0xdc13bcu,0x1e212800u},
+   {0xdc13c0u,0x1e220841u},
+   {0xdc13c4u,0x1e212801u},
+   {0xdc13c8u,0x1e21c020u},
+   {0xdc13ccu,0x1e202000u},
+   {0xdc13d0u,0xf90017ecu},
+   {0xdc13d4u,0x540000c6u},
+   {0xdc13d8u,0x1e290941u},
+   {0xdc13dcu,0xf9409ea8u},
+   {0xdc13e0u,0x9369b108u},
+   {0xdc13e4u,0x36f80268u},
+   {0xdc13e8u,0x14000007u},
+   {0xdc1404u,0x1e380008u},
+   {0xdc1408u,0xbd4192a2u},
+   {0xdc140cu,0x1e220100u},
+   {0xdc1410u,0x1e202040u},
+   {0xdc1414u,0x54000065u},
+   {0xdc1418u,0x321e03e8u},
+   {0xdc141cu,0x14000005u},
+   {0xdc1420u,0xbd4196a2u},
+   {0xdc1424u,0x1e202040u},
+   {0xdc1428u,0x321f03e8u},
+   {0xdc142cu,0x1a9f4508u},
+   {0xdc14c0u,0xb9003ffbu},
+   {0xdc14c4u,0x12003f76u},
+   {0xdc14c8u,0x12001d1bu},
+   {0xdc14ecu,0x9101c319u},
+   {0xdc14f0u,0x320003f8u},
+   {0x1005678u,0xd101a3a0u},
+   {0x100567cu,0x97f21525u},
+   {0x1005680u,0x2a0003f5u},
+   {0x1005684u,0x52801219u},
+   {0x1005688u,0x79400fe8u},
+   {0x100568cu,0x9bb97eb4u},
+   {0x1005690u,0xb94023eau},
+   {0x1005694u,0x0b081e89u},
+   {0x100581cu,0xd101a3a0u},
+   {0x1005820u,0x97f217f8u}}){
+   const auto at=word.first-material_delta;std::memcpy(fps_image.data()+at,&word.second,4);
+   assert(first_person_matches(fps_image.data(),fps_image.size(),build));
+   fps_image[at]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[at]^=1;
+  }
+  // Native loader +80 local bind, parent MODEL indices and row FK.
+  for(const auto& word:{std::pair<unsigned,unsigned>
+   {0xdbed70u,0xf9408e68u},
+   {0xdbed74u,0xb4000bc8u},
+   {0xdbed78u,0xf9403917u},
+   {0xdbed7cu,0xb9407914u},
+   {0xdbed80u,0x91058109u},
+   {0xdbed84u,0xf9404118u},
+   {0xdbed88u,0xf9046a69u},
+   {0xdbefc8u,0xb94002e9u},
+   {0xdbefccu,0x92781d29u},
+   {0xdbefd0u,0xf85f82c8u},
+   {0xdbefd4u,0x9268bd08u},
+   {0xdbefd8u,0xaa090108u},
+   {0xdbefdcu,0xf81f82c8u},
+   {0xdbf024u,0xb940030bu},
+   {0xdbf028u,0xb81782cbu},
+   {0xdbf02cu,0xb940070bu},
+   {0xdbf030u,0xb817c2cbu},
+   {0xdbf034u,0xb9400b0bu},
+   {0xdbf038u,0xb81802cbu},
+   {0xdbf03cu,0xb9400f0bu},
+   {0xdbf040u,0xb81842cbu},
+   {0xdbf044u,0xb940130bu},
+   {0xdbf048u,0xb81882cbu},
+   {0xdbf04cu,0xb940170bu},
+   {0xdbf050u,0xb818c2cbu},
+   {0xdbf054u,0xb9401b0bu},
+   {0xdbf058u,0xb81902cbu},
+   {0xdbf05cu,0xb9401f0bu},
+   {0xdbf060u,0xb81942cbu},
+   {0xdbf064u,0xb940230bu},
+   {0xdbf068u,0xb81982cbu},
+   {0xdbf06cu,0xb940270bu},
+   {0xdbf070u,0xb819c2cbu},
+   {0xdbf074u,0xb9402b0bu},
+   {0xdbf078u,0xb81a02cbu},
+   {0xdbf07cu,0xb9402f0bu},
+   {0xdbf080u,0xb81a42cbu},
+   {0xdbf084u,0xb940330bu},
+   {0xdbf088u,0xb81a82cbu},
+   {0xdbf08cu,0xb940370bu},
+   {0xdbf090u,0xb81ac2cbu},
+   {0xdbf094u,0xb9403b0bu},
+   {0xdbf098u,0xb81b02cbu},
+   {0xdbf09cu,0xb9403f0bu},
+   {0xdbf0a0u,0xb81b42cbu},
+   {0xdbf270u,0x91010318u},
+   {0xdbf274u,0x910302b5u},
+   {0xdbf278u,0x910062f7u},
+   {0xdbf27cu,0xb816c2dfu},
+   {0xdbf280u,0xa93fcec8u},
+   {0xdbf284u,0x293c7ec9u},
+   {0xdbf288u,0x54ffe9c1u},
+   {0xdd37bcu,0x91008101u},
+   {0xdd37c0u,0x910003e0u},
+   {0xdd37c4u,(build==Build::Legacy?0x97cb327fu:0x97cb3227u)}}){
+   const auto at=word.first-material_delta;std::memcpy(fps_image.data()+at,&word.second,4);
+   assert(first_person_matches(fps_image.data(),fps_image.size(),build));
+   fps_image[at]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[at]^=1;
+  }
+  // Constructor unit/current-joint origins and the +A8 copy cursor.
+  for(const auto& word:{std::pair<unsigned,unsigned>{0xdbeb24,0xaa0003f3},
+      {0xdbefb8,0x52801515},{0xdbefc0,0xf9446668},{0xdbefc4,0x8b150116},{0xdd36e0,0xaa0103f3}}){
+   const auto at=word.first-material_delta;std::memcpy(fps_image.data()+at,&word.second,4);
+   assert(first_person_matches(fps_image.data(),fps_image.size(),build));
+   fps_image[at]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[at]^=1;
+  }
+  assert(!verified_identity(build,2,5968,2)&&!verified_identity(build,2,10877,0));
   assert(!verified_identity(build,2,5636,2)&&!verified_identity(build,2,10545,0));
   assert(!verified_identity(build,2,5681,2)&&!verified_identity(build,2,10590,0));
   assert(!verified_identity(build,2,5904,2)&&!verified_identity(build,2,10813,0));

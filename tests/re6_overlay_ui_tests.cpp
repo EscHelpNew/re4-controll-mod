@@ -9,6 +9,7 @@
 #define assert(c) do { if (!(c)) { std::fprintf(stderr,"RE6 graphics UI line %d: %s\n",__LINE__,#c); std::exit(1); } } while(false)
 namespace {
 unsigned saves=0,sends=0,connects=0,initializes=0,closes=0,storage_closes=0;
+bool corrupt_saved=false;
 bool storage_available=true,have_saved=false,save_success=true,connect_success=true;
 re6::Settings persisted,sent;
 std::vector<std::string> events;
@@ -113,7 +114,7 @@ void startup_and_mount_failure(){
         lifecycle.initServices();assert(settings.texture_filtering==persisted.texture_filtering && sent.texture_filtering==persisted.texture_filtering && settings.anti_aliasing==re6::AntiAliasing::Native && sent.anti_aliasing==re6::AntiAliasing::Native);
         assert(sends==old_sends+1 && connects==old_connects+1 && saves==old_saves);lifecycle.exitServices();}
     have_saved=false;settings.texture_filtering=re6::TextureFilter::Af16x;settings.anti_aliasing=re6::AntiAliasing::Fxaa;const auto old_sends=sends;lifecycle.initServices();
-    assert(sends==old_sends+1 && sent.texture_filtering==re6::TextureFilter::Native && sent.anti_aliasing==re6::AntiAliasing::Native && sent.language==re6::Language::English);lifecycle.exitServices();
+    assert(sends==old_sends && settings.texture_filtering==re6::TextureFilter::Native && settings.anti_aliasing==re6::AntiAliasing::Native && settings.language==re6::Language::English && note.find("SD")!=std::string::npos);lifecycle.exitServices();
     storage_available=false;const auto before_sends=sends,before_saves=saves;lifecycle.initServices();
     assert(sends==before_sends && saves==before_saves && note.find("SD")!=std::string::npos);
     MainGui gui;auto* f=static_cast<tsl::elm::OverlayFrame*>(gui.createUI());assert(find(f,"Connect to RE6")->click(HidNpadButton_A));
@@ -125,9 +126,54 @@ void startup_and_mount_failure(){
 namespace re6_overlay_storage{bool ready(){return storage_available;}bool mount(){return storage_available;}void close(){++storage_closes;}}
 namespace re6{
 bool save_settings_file(const char* p,const Settings& s){assert(std::string(p)=="r6ovl:/config/re4-controls/re6-settings.bin");++saves;events.push_back("save");if(save_success)persisted=s;return save_success;}
-bool load_settings_file(const char* p,Settings& s){assert(std::string(p)=="r6ovl:/config/re4-controls/re6-settings.bin");if(have_saved)s=persisted;return have_saved;}
+bool load_settings_file(const char* p,Settings& s){assert(std::string(p)=="r6ovl:/config/re4-controls/re6-settings.bin");if(have_saved&&!corrupt_saved)s=persisted;return have_saved&&!corrupt_saved;}
 }
-void Re6GameLink::initialize(){++initializes;}void Re6GameLink::close(){++closes;}
-bool Re6GameLink::connect(){++connects;message=connect_success?"Connected to RE6":"Start RE6";return connect_success;}
+void Re6GameLink::initialize(){module_version.clear();++initializes;}void Re6GameLink::close(){module_version.clear();++closes;}
+bool Re6GameLink::connect(){++connects;module_version=connect_success?"0.27.9":"";message=connect_success?"Connected to RE6":"Start RE6";return connect_success;}
 bool Re6GameLink::apply(const re6::Settings& s){++sends;sent=s;events.push_back("apply");message="Applied";return true;}
-int main(){graphics_illustrations();navigation_and_languages();filtering_reset_and_save_failure();startup_and_mount_failure();std::puts("RE6 graphics UI:root/groups, Cyrillic help, filter modes, fixed native FXAA3, transactional saves and native startup PASS");}
+const std::string& Re6GameLink::current_module_version(){return module_version;}
+void loaded_module_version_display(){
+    settings={};DescriptionFrame version_frame;version_frame.layout(0,0,448,720);
+    version_frame.setSubtitle("SD save failed");link.module_version="0.27.9";
+    tsl::gfx::Renderer render;version_frame.draw(&render);
+    assert(version_frame.subtitle=="Overlay 0.28.38 / Mod 0.27.9\nSD save failed");
+    assert(version_frame.subtitle.find("SD save failed")!=std::string::npos);
+    link.module_version.clear();version_frame.draw(&render);
+    assert(version_frame.subtitle.find("Mod unknown")!=std::string::npos);
+    assert(version_frame.subtitle.find("0.27.9")==std::string::npos);
+    settings.language=re6::Language::Russian;version_frame.draw(&render);
+    assert(version_frame.subtitle=="Оверлей 0.28.38 / Версия мода неизвестна\nSD save failed");
+    for(auto language:{re6::Language::English,re6::Language::Russian}){
+        settings.language=language;link.module_version="0.27.9";
+        const auto expected=language==re6::Language::Russian?"Оверлей 0.28.38 / Мод 0.27.9":"Overlay 0.28.38 / Mod 0.27.9";
+        std::vector<std::unique_ptr<tsl::Gui>> pages;
+        pages.emplace_back(new MainGui());
+        pages.emplace_back(new GraphicsGui());
+        for(auto& page:pages){
+            auto* frame=static_cast<tsl::elm::OverlayFrame*>(page->createUI());frame->layout(0,0,448,720);
+            tsl::gfx::Renderer rendered;frame->draw(&rendered);
+            assert(frame->subtitle.rfind(expected,0)==0);delete frame;
+        }
+    }
+    link.module_version.clear();settings={};
+}
+void version_discovery_without_saved_settings(){
+    for(unsigned mode=0;mode<3;++mode){
+        have_saved=mode!=0;corrupt_saved=mode==1;storage_available=mode!=2;connect_success=true;
+        GraphicsOverlay overlay;tsl::Overlay& lifecycle=overlay;
+        const auto old_reads=connects,old_sends=sends,old_saves=saves;
+        lifecycle.initServices();
+        assert(connects==old_reads+1&&sends==old_sends&&saves==old_saves);
+        MainGui gui;auto* frame=static_cast<tsl::elm::OverlayFrame*>(gui.createUI());frame->layout(0,0,448,720);
+        tsl::gfx::Renderer rendered;frame->draw(&rendered);
+        assert(frame->subtitle.find("Overlay 0.28.38 / Mod 0.27.9")==0);
+        assert(note.find("SD")!=std::string::npos);
+        link.module_version.clear();auto* connect=find(frame,"Connect to RE6");assert(connect&&connect->click(HidNpadButton_A));
+        assert(connects==old_reads+2&&sends==old_sends&&saves==old_saves);
+        gui.update();frame->draw(&rendered);
+        assert(frame->subtitle.find("Overlay 0.28.38 / Mod 0.27.9")==0&&note.find("SD")!=std::string::npos);
+        delete frame;lifecycle.exitServices();
+    }
+    have_saved=false;corrupt_saved=false;storage_available=true;
+}
+int main(){loaded_module_version_display();graphics_illustrations();navigation_and_languages();filtering_reset_and_save_failure();startup_and_mount_failure();version_discovery_without_saved_settings();std::puts("RE6 graphics UI:root/groups, Cyrillic help, filter modes, fixed native FXAA3, transactional saves and native startup PASS");}

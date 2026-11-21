@@ -37,6 +37,9 @@ class Re5GameLink {
     std::array<char,16384> diagnostic_json_{};
     const char* tr(const char* en,const char* ru)const{return language==re4::Language::Russian?ru:en;}
 public:
+    std::string module_version;
+    // Visible UI validation only; no worker or background game polling.
+    const std::string& current_module_version();
     re4::Language language=re4::Language::English;
     std::string details,message="Not connected";
     re5::SharedControl diagnostics{};
