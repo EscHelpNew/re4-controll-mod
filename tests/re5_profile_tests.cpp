@@ -35,6 +35,24 @@ int main(){
   assert(verified_identity(build,2,mandatory,1)&&verified_identity(build,2,core,2)&&verified_identity(build,2,full,0));
   assert(!verified_identity(build,2,core,0)&&!verified_identity(build,2,full,2)&&!verified_identity(build,2,mandatory,2));
   assert(!verified_identity(build,1,full,0)&&!verified_identity(build,2,full,3)&&!verified_identity(Build::None,2,full,0));
+  // Independent concrete Switch renderer contract. The temporary base
+  // class has the same draw implementation, but is not the installed object.
+  std::vector<std::uint8_t> fps_image(main_size);
+  const auto sites=first_person_sites(build);
+  for(std::size_t i=0;i<sites.count;++i)std::memcpy(fps_image.data()+sites.sites[i].offset,&sites.sites[i].instruction,4);
+  const auto address=reinterpret_cast<std::uintptr_t>(fps_image.data());
+  for(const auto& p:first_person_pointers(build)){const auto v=address+p.target;std::memcpy(fps_image.data()+p.offset,&v,8);}
+  const auto target=build==Build::Latest?0x1114210u:0x11140b0u;
+  for(const auto& cell:{std::pair<unsigned,unsigned>{0x1aab830,target},{0x1ce82a0,0x1cd4550}}){
+   const auto v=address+cell.second;std::memcpy(fps_image.data()+cell.first,&v,8);
+  }
+  const auto install=build==Build::Latest?0x17a268u:0x17a088u;
+  const std::uint32_t concrete_store=0xf90002c8;std::memcpy(fps_image.data()+install,&concrete_store,4);
+  assert(first_person_matches(fps_image.data(),fps_image.size(),build));
+  fps_image[0x1aab830]^=4;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[0x1aab830]^=4;
+  fps_image[0x1ce82a0]^=8;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[0x1ce82a0]^=8;
+  fps_image[install]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[install]^=1;
+  assert(!verified_identity(build,2,5636,2)&&!verified_identity(build,2,10545,0));
  }
  std::puts("RE5 native identity: full Build IDs, module bounds and every protected instruction PASS");
 }

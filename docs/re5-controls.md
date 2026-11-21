@@ -1,4 +1,4 @@
-# Resident Evil 5 controls — 0.28.34 diagnostic candidate
+# Resident Evil 5 controls — 0.28.35 renderer candidate
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
@@ -13,12 +13,21 @@ requested eye-level view with separate arms/weapon is not working in that
 test. Runtime admission and rendering are under investigation; host results
 do not establish successful console presentation.
 
-Version0.28.34 adds opt-in evidence for the rejected0.28.33 presentation.
+Version0.28.35 corrects the exact RE5 rejection identified in the0.28.34
+capture: the live Switch renderer uses concrete table0x1AAB7C0 after its base
+constructor, while the candidate incorrectly required temporary base table
+0x1CD4560. Both originals have the same virtual scene implementation and worker
+layout. The strengthened profile separately authenticates this construction
+and dispatch. Install the complete matching module and reopen the35overlay;
+older first-person guard counts are deliberately rejected by this reader.
+This closes the captured admission failure, not console visual acceptance.
+
+Version0.28.34 added opt-in evidence for the rejected0.28.33 presentation.
 With **Monitor** enabled, the existing bounded capture records camera-sample
 and scene outcomes separately, including a rejected source location and the
 last native value already read by that check. Records remain readable after
 pausing. Monitor starts Off; no new journal or background thread is added.
-The camera/weapon defect itself remains unresolved.
+The separate RE4 defect and RE5 presentation beyond the corrected renderer gate remain unverified.
 
 The0.28.33 implementation attempts visible native arms and the current qualified
 weapon through the existing **First-person view** switch. Ordinary hold and
@@ -59,7 +68,7 @@ main and translation are preserved; the installer does not replace game archives
    with **L/R**, then **Install / update mod**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check diagnostic version **0.28.34**.
+   update to unload any cached older copy. Check candidate version **0.28.35**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

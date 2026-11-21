@@ -196,3 +196,36 @@ The validated0.28.34 candidate is15965571bytes, SHA256
 Package allowlist, NACP/version/digests and public source/history/archive audit
 passed. Delivery and the new opt-in console capture remain pending. The
 published release is still0.28.32;0.28.33 files remain immutable.
+
+
+## Captured RE5 renderer rejection (0.28.35 candidate)
+
+The0.28.34 capture identified a concrete failure: the optical camera sample
+was accepted, but scene admission rejected the live core's vtable. The saved
+236 observations covered206 distinct frames, consistently reading table RVA
+0x1AAB7C0 where route() incorrectly required temporary base table0x1CD4560.
+Both original constructors publish that same instance, construct its three
+worker commands, then install the concrete Switch table. The runtime fix
+changes only the expected table; singleton, worker, view, source and receipt
+checks remain in place. The intermediate base and unknown tables are rejected.
+
+A hash-pinned original proof covers59 paired instructions and four relative
+pointer dependencies. The profile union adds41 instructions and two pointers
+per image. ABI2 guard counts are now3145 mandatory,5681 core and10590 full;
+previous core/full counts are rejected by the matching reader. Installed
+callbacks reproduced the former refusal and passed after the change on both
+profiles and both local players, including worker-child ownership. Independent
+review rejected all126 individual instruction/pointer mutations and found no
+Critical or Important issue in this bounded change.
+
+The full151-case host suite passed (`build/tests/run-polsfykm/results.json`), as
+did all module/overlay/NRO builds, the compiled original-image matchers,
+package validation and public source/history/archive audit. Coverage was not
+recalculated. Adjacent original-image checks confirmed the source buffer and
+default actor/weapon method tables; live palette/material and actual display
+acceptance remain unverified beyond the corrected gate.
+
+The user asked to focus on RE5 until it works; the separate RE4 defect remains
+open.0.28.35 delivery and physical acceptance are pending. The frozen NRO is
+15966275bytes, SHA256
+`83c60c714d66dcc4c5d29b24e1fa3ae4032c75202c2392fa8205c36aa6069451`.

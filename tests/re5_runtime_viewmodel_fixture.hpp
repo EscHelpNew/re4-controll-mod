@@ -61,7 +61,7 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  const auto render_manager=remember(0x26a96a0),old_stage=remember(0x1cf7a40),old_shader=remember(0x26a9af8);
  const auto old_core=remember(0x26aa270),old_jobs=remember(0x26a8ba8);
  const auto core=storage.make(0x1850+3*0x67610),jobs=storage.make(0x58500);
- put(main_base,0x26aa270,core);put(main_base,0x26a8ba8,jobs);put(jobs,0xa4,3u);put(core,0,main_base+0x1cd4560);
+ put(main_base,0x26aa270,core);put(main_base,0x26a8ba8,jobs);put(jobs,0xa4,3u);put(core,0,main_base+0x1aab7c0);
  const auto manager=remember(0x26a8550),old_skin=remember(0x26a9998);
  const auto skin=storage.make(0x300),mapped=storage.make(0x4000*2),previous_map=storage.make(0x4000*2);
  put(main_base,0x26a9998,skin);put(skin,0x2c8,mapped);put(skin,0x2d0,previous_map);put(skin,0x2d8,0x4000u);
@@ -195,6 +195,12 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  const auto before_view=current_view;scene(true);scene(false);assert(draws==2&&sets==2&&get<A>(command,0x5000)==0x5a33&&prepares==2&&points.size()==1&&!std::memcmp(&current_view,&before_view,sizeof(M)));
  assert(std::fabs(points.back().x-1024)<.02f&&std::fabs(points.back().y-(current_rect.top+306))<.02f);
  const auto native_reads=sets;scene(true);assert(draws==2&&sets==native_reads&&get<A>(command,0x19f0)!=payload);scene(false);
+ // The base constructor's transient table shares the scene virtual. Only the
+ // completed concrete singleton owns this identified scene/worker lifetime.
+ for(const A wrong_table:{main_base+0x1cd4560,main_base+0x1aab7c8}){
+  put(core,0,wrong_table);native_handoff(1);
+ }
+ put(core,0,main_base+0x1aab7c0);
  sample(0x1c);for(unsigned i=0;i<13;++i){sample(0x1c);scene(true);scene(false);}
  assert(std::fabs(points.back().x-640)<.02f&&std::fabs(points.back().y-(current_rect.top+180))<.02f);
  re5::ScreenPoint projected;float endpoint[]{hit[0],hit[1],hit[2]};assert(re5::project(displayed,saved_projection,endpoint,current_rect,projected));assert(std::fabs(projected.x-(640.f+640.f*.5f*100.f/750.f))<.02f);

@@ -417,7 +417,7 @@ struct Slot {
 } slots[2];
 bool route(Slot& slot,Address core, fps_probe::Core trace={}){
  Address expected=0,table=0,jobs=0;unsigned workers=0;std::uint8_t serial=0;
- if(!trace.get(main_base,0x26aa270,expected)||core!=expected||!trace.get(core,0,table)||table!=main_base+0x1cd4560
+ if(!trace.get(main_base,0x26aa270,expected)||core!=expected||!trace.get(core,0,table)||table!=main_base+0x1aab7c0
   ||!trace.get(main_base,0x26a8ba8,jobs)||!trace.get(jobs,0xa4,workers)||!workers||workers>3
   ||!trace.get(main_base,0x26a07c0,serial))return trace.reject();
  slot.child_count=!serial&&workers>1?workers:0;slot.children=core+0x1850;

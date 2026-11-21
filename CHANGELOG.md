@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.35 (local RE5 renderer candidate)
+
+### Fixed
+
+- Accept the concrete Switch RE5 renderer installed after native construction. The former base-class check rejected it before hands, weapon and the first-person world view could be submitted.
+- Authenticate that renderer's construction, worker layout and dispatch dependencies on both supported game images. Install the matching full module and reload the35overlay; previous first-person proof counts are intentionally rejected.
+
+The observed rejection is reproduced and fixed in installed-callback tests. Actual first-person visuals beyond this gate still need console verification. The separately reported RE4 first-person defect remains under investigation.
+
 ## 0.28.34 (local diagnostic candidate)
 
 ### Added
