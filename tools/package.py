@@ -52,7 +52,7 @@ def package() -> None:
         'licenses/Liberation-Serif-OFL.txt':ROOT/'assets/fonts/liberation-serif/LICENSE',
         'licenses/NTON-GPL3.txt': ROOT / 'third_party/NTON-GPL3.txt',
     }
-    manifest = {'status': f'experimental; {get_version()} native RE4/RE5 first-person candidate; console first-person acceptance pending',
+    manifest = {'status': f'experimental; {get_version()} native RE4/RE5 first-person candidate; console first-person acceptance pending; reported console rendering failure under investigation',
                 'version': get_version(),
                 'features': ['native RE4/RE5 first-person arms and qualified weapons: lower-right hold/reload, smooth centered aim/fire',
                              'RE5 per-player first-person views and qualified wp02 handgun flash; other effects retain native handling',
@@ -119,7 +119,8 @@ def package() -> None:
                              'user confirmed right-stick aim zero/variable-speed behavior in 0.4.0',
                              'user confirmed restored game startup after hook-pool fix',
                              'diagnostic sticks/gyro on console', 'NRO changed-image reload and new PID', 'cold-launch credential'],
-                'pending': ['0.28.33 first-person console alignment, close walls, native animation, frame cost and separate player/weapon/costume acceptance in RE4 and RE5',
+                'pending': ['RE4/RE5 console first-person rendering failure reported in0.28.33;0.28.34 adds opt-in RE5 rejection evidence, without a camera/weapon fix claim',
+                            'first-person console alignment, close walls, native animation, frame cost and separate player/weapon/costume acceptance in RE4 and RE5',
                             'RE5 split-screen, latest main, other controllers and first-person transitions beyond the installed legacy player1 hardware check',
                             '0.27.1 overlay discovery, actual weapon archive/method qualification, height-relative camera/case framing and corrected first-name HUD placement',
                             '0.27.0 natural proportions/held attachments, Krauser blade direction, gauge-only spare ammo, extra attack square, cosmetic health-panel names and opt-in launch diagnostics',

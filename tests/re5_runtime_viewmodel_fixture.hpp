@@ -435,6 +435,74 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  re4::set_saved_x(&regs,19,component);camera_test::actor_phase(offset(0x24aa54),&regs);
  assert((get<Vec>(component,0x160)!=Vec{0,170,50}));
  first_person_verified=true;
+ // The existing Monitor lease is the only switch for camera/render evidence.
+ settings.players[player].free_camera=false;settings.players[player].first_person=true;assert(controls_snapshot.publish(settings));
+ auto decision=[](const volatile re5::CameraProbeDecision& source){
+  re5::CameraProbeDecision copy{};const auto* in=reinterpret_cast<const volatile std::uint8_t*>(&source);
+  auto* out=reinterpret_cast<std::uint8_t*>(&copy);for(unsigned i=0;i<sizeof(copy);++i)out[i]=in[i];return copy;};
+ auto& probe=camera_probe.players[player];const auto idle_calls=camera_probe.calls;assert(!runtime_probe_recorder.active());
+ sample(1);scene(true);scene(false);assert(camera_probe.calls==idle_calls);
+ const unsigned request=runtime_probe.applied_sequence+1;__atomic_store_n(&runtime_probe.request_sequence,request,__ATOMIC_RELEASE);
+ runtime_probe_recorder.poll(game_test::tick);assert(runtime_probe_recorder.active());
+ put(camera,0x344,1.f);sample(1);
+ auto failure=decision(probe.last_failure);
+ assert(probe.reasons[28]==1&&failure.stage==3&&failure.reason==28&&failure.actor==actor&&failure.camera==camera
+  &&failure.reserved[0]==1&&failure.reserved[1]&&failure.reserved[2]==1&&failure.reserved[3]&&failure.reserved[4]==1);
+ assert(get<A>(reinterpret_cast<A>(failure.expected_world.data()),0)==camera+0x344
+  &&get<std::uint64_t>(reinterpret_cast<A>(failure.expected_world.data()),8)==4&&get<float>(reinterpret_cast<A>(failure.expected_world.data()),16)==1.f);
+ const auto rejected_sample=decision(probe.last_post_desired);
+ assert(rejected_sample.stage==3&&rejected_sample.reason==28&&(rejected_sample.available&re5::CameraHasNativeEyeTarget)
+  &&(rejected_sample.native.eye==Vec{0,170,50})&&!(rejected_sample.available&re5::CameraHasResultEyeTarget));
+ put(camera,0x344,0.f);sample(1);assert(probe.reasons[29]==1);
+ const auto accepted_sample=decision(probe.last_post_desired);
+ assert(accepted_sample.stage==3&&accepted_sample.reason==29&&(accepted_sample.available&re5::CameraHasResultEyeTarget)
+  &&(accepted_sample.native.eye==Vec{0,170,50})&&(accepted_sample.result.eye==Vec{0,170,0}));
+ const auto before_reject=draws;put(camera,0x344,2.f);scene(true);assert(draws==before_reject&&get<A>(command,0x19f0)==payload);scene(false);
+ failure=decision(probe.last_failure);assert(probe.reasons[30]==1&&failure.reason==30&&failure.actor==actor&&failure.reserved[0]==1);
+ put(camera,0x344,0.f);sample(1);put(instance,0xd4,4097u);scene(true);assert(draws==before_reject&&get<A>(command,0x19f0)==payload);scene(false);
+ failure=decision(probe.last_failure);const A detail=reinterpret_cast<A>(failure.expected_world.data());
+ assert(probe.reasons[30]==2&&failure.reason==30&&failure.actor==actor&&failure.reserved[0]==2&&failure.reserved[1]
+  &&failure.reserved[2]==2&&failure.reserved[3]&&failure.reserved[4]==1);
+ assert(get<A>(detail,0)==instance+0xd4&&get<std::uint64_t>(detail,8)==4&&get<unsigned>(detail,16)==4097&&get<A>(detail,32)==command
+  &&get<A>(detail,40)==item&&get<A>(detail,48)==weapon&&get<unsigned>(detail,56)==player);
+ put(instance,0xd4,0u);sample(1);scene(true);scene(false);
+ const auto success=decision(probe.last_success);assert(draws==before_reject+2&&probe.reasons[31]==1&&success.stage==3&&success.reason==31
+  &&success.actor==actor&&success.camera==camera&&success.input_frame==player_runtime[player].frame.frame
+  &&get<unsigned>(reinterpret_cast<A>(success.expected_world.data()),56)==player);
+ settings.players[player].free_camera=true;settings.players[player].unified_controls=true;assert(controls_snapshot.publish(settings));
+ assert(!anchored_locks[player].test_and_set());sample(1);anchored_locks[player].clear();
+ const auto anchor_failure=decision(probe.last_post_desired);assert(anchor_failure.reason==28
+  &&get<unsigned>(reinterpret_cast<A>(anchor_failure.world.data()),0)==unsigned(re5::CameraProbeReason::AnchorBusy));
+ settings.players[player].free_camera=false;assert(controls_snapshot.publish(settings));
+ runtime_probe_recorder.poll(game_test::tick+re5::kRuntimeProbeTicks);assert(!runtime_probe_recorder.active());
+ const auto paused=camera_probe.calls;sample(1);scene(true);scene(false);assert(camera_probe.calls==paused&&decision(probe.last_success).call==success.call);
+ // The installed scene hook keeps native query order for ordinary TPS and early, unknown scene owners.
+ static std::vector<A> scene_reads;
+ auto capture_scene_reads=[&](){
+  scene_reads.clear();const auto saved_observer=camera_test::query_observer;
+  camera_test::query_observer=[](A address,Result&){scene_reads.push_back(address);};
+  scene(true);scene(false);camera_test::query_observer=saved_observer;
+  return scene_reads;
+ };
+ unsigned unexpected_tps=0,unobserved_fps=0;
+ for(unsigned mode=0;mode<4;++mode){
+  const bool other_fps=mode&1,early=mode&2;
+  settings.players[player].first_person=false;settings.players[1-player].first_person=other_fps;
+  assert(controls_snapshot.publish(settings));sample(1);
+  const auto tag=get<std::uint64_t>(command,0x210);if(early)put(command,0x210,std::uint64_t(0));
+  const auto ordinary_queries=capture_scene_reads();assert(!ordinary_queries.empty());
+  const auto next_request=runtime_probe.applied_sequence+1;__atomic_store_n(&runtime_probe.request_sequence,next_request,__ATOMIC_RELEASE);
+  runtime_probe_recorder.poll(game_test::tick);assert(runtime_probe_recorder.active());
+  const auto calls=camera_probe.calls,unrouted=camera_probe.unrouted_calls,previous_failure=decision(probe.last_failure).call;
+  const auto monitored_queries=capture_scene_reads();assert(ordinary_queries==monitored_queries);
+  if(early&&other_fps){
+   const auto unknown=decision(camera_probe.last_unrouted);
+   if(camera_probe.calls!=calls+1||camera_probe.unrouted_calls!=unrouted+1||unknown.reason!=30||unknown.stage!=3)++unobserved_fps;
+  }else if(camera_probe.calls!=calls||camera_probe.unrouted_calls!=unrouted||decision(probe.last_failure).call!=previous_failure)++unexpected_tps;
+  runtime_probe_recorder.poll(game_test::tick+re5::kRuntimeProbeTicks);assert(!runtime_probe_recorder.active());
+  put(command,0x210,tag);
+ }
+ assert(!unexpected_tps&&!unobserved_fps);
  assert(controls_snapshot.publish(original_settings));
  put(main_base,0x26aa270,old_core);put(main_base,0x26a8ba8,old_jobs);
  observe_world=nullptr;put(main_base,0x26a9998,old_skin);fps::api=original_api;gait_runtime.backend=previous_gait;put(actor,0,actor_backup);put(main_base,0x26a96a0,render_manager);put(main_base,0x26a9af8,old_shader);put(main_base,0x1cf7a40,old_stage);

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.28.34 (local diagnostic candidate)
+
+### Added
+
+- Opt-in RE5 first-person capture of camera sampling, scene admission and rendering results, with the first rejected source location and the last existing native read.
+
+### Fixed
+
+- Retain the camera-source failure independently from a later scene failure and preserve both after pausing, within the existing bounded Monitor data block.
+
+This build diagnoses the reported RE4/RE5 first-person rendering failure; it does not claim to fix the camera or weapon presentation. Monitor remains Off by default. No new native hook, game archive, permanent journal or background thread is added.
+
 ## 0.28.33 (unreleased first-person candidate)
 
 ### Added
@@ -11,7 +23,7 @@
 
 - Keep first-person camera, displayed weapon, native-hit marker and resource ownership together across aim transitions, updates, native handoffs and worker draws.
 
-First-person hardware acceptance is pending. Native scopes and unqualified actions/layouts keep native presentation. The published 0.28.32 third-person acceptance does not certify this new mode.
+Console testing of0.28.33 reports a closer camera and unstable visible character in both RE4/RE5; the requested first-person result is not working in that test and is under investigation. Native scopes and unqualified actions/layouts keep native presentation. The published0.28.32 third-person acceptance does not certify this new mode.
 
 ## 0.28.32 (2026-11-19; includes changes since public 0.28.27)
 

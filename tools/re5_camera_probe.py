@@ -19,8 +19,8 @@ REASONS=(
     'none','no_actor','no_fresh_frame','first_person','legacy_free','not_mode','bad_distance','bad_owner','native_read','source_invalid',
     'anchor_busy','release_mismatch','heading_missing','actor_blocked','body_identity','epoch_mismatch','world_read','world_changed',
     'world_not_committed','head_read','anchor_height','math_rejected','same_pose','not_writable','applied','post_desired',
-    'post_desired_read','camera_busy','reserved28','reserved29','reserved30','reserved31')
-STAGES={1:'component_output_before_desired_collision',2:'post_desired_before_collision'}
+    'post_desired_read','camera_busy','viewmodel_sample_rejected','viewmodel_sample_accepted','viewmodel_render_rejected','viewmodel_rendered')
+STAGES={1:'component_output_before_desired_collision',2:'post_desired_before_collision',3:'first_person_render'}
 FLAGS=('frame_valid','heading_valid','body_active','body_anchor','arm_valid','scope','modern','first_person','input_anchored')
 AVAILABLE=('frame','native_eye_target','native_up','result_eye_target','result_up','body','expected_world','world','world_again','arm','anchor','fov')
 
@@ -49,6 +49,24 @@ def _input(raw,at):
     return out
 
 
+def _viewmodel_detail(raw,at):
+    files={1:'source/re5/first_person.inc',2:'source/re5/first_person_mesh.inc',3:'source/re5/first_person_ready.inc'}
+    operations=('none','read_ok','read_failed','range_ok','range_failed','writable_ok','writable_failed','direct_value')
+    file,line,observed_file,observed_line,op=struct.unpack_from('<5I',raw,at+492)
+    address,size,value,command,item,weapon,view,serial=struct.unpack_from('<QQ16sQQQII',raw,at+176)
+    def source(file_id,line):
+        return dict(file_id=file_id,file=files.get(file_id),line=line) if file_id or line else None
+    observed=source(observed_file,observed_line)
+    if observed is not None:
+        observed.update(operation_code=op,operation=operations[op] if op<len(operations) else f'unknown_{op}',
+                        address=f'{address:016X}',bytes=size,value_hex=value.hex())
+    reason=struct.unpack_from('<I',raw,at+240)[0] if struct.unpack_from('<I',raw,at+120)[0] in (28,29) else 0
+    camera_reason=dict(code=reason,name=REASONS[reason] if reason<len(REASONS) else f'unknown_{reason}') if reason else None
+    return dict(failure=source(file,line),observation=observed,camera_reason=camera_reason,command=f'{command:016X}',
+                item=f'{item:016X}',weapon=f'{weapon:016X}',view=None if view==0xFFFFFFFF else view,
+                renderer_serial=serial)
+
+
 def _decision(raw,at):
     out=_unpack(raw,at,'call tick actor command camera component input_frame input_tick generation look_epoch look_release body_frame body_epoch body_generation','Q')
     out.update(_unpack(raw,at+112,'request_sequence stage reason action flags available','I'))
@@ -68,6 +86,8 @@ def _decision(raw,at):
         for i,vector in enumerate(('eye','up','target')):
             values,bits=_floats(raw,at+offset+12*i,3);out[name][vector]=values;out['float_bits'][name][vector]=bits
     out['reserved']=list(struct.unpack_from('<5I',raw,at+492))
+    if out['stage']==3 and 28<=out['reason']<=31:
+        out['viewmodel_detail']=_viewmodel_detail(raw,at)
     return out
 
 

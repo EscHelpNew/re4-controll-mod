@@ -38,6 +38,38 @@ int main(){
  CHECK(!gated.decision(true,2,0,d)&&lease.calls==1&&!std::memcmp(&p,&before_gate,sizeof(p)));
  lease.active=false;CHECK(!gated.input(true,3,0,input)&&lease.calls==2&&!std::memcmp(&p,&before_gate,sizeof(p)));
  CHECK(!gated.input(false,3,0,input)&&lease.calls==2);lease.active=true;CHECK(gated.input(true,3,0,input)&&p.request_sequence==3);
+ // A presented viewmodel is a retained success, not a generic failure.
+ // Literal wire IDs keep this independent of the production enum names.
+ d.stage=3;d.reason=31;d.input_frame=91;d.reserved={0x200A3,64,2,0,1};
+ CHECK(gated.decision(true,3,1,d));
+ CHECK(p.players[1].last_success.reason==31&&p.players[1].last_success.input_frame==91);
+ CHECK(p.players[1].last_success.reserved[0]==0x200A3&&p.players[1].reasons[31]==1);
+ // Sampling continues every frame; it must not erase the deep renderer
+ // failure before the next opt-in monitor read within this lease.
+ d.stage=3;d.reason=30;d.input_frame=92;d.reserved[1]=77;
+ CHECK(gated.decision(true,3,1,d));
+ d.stage=1;d.reason=3;CHECK(gated.decision(true,3,1,d));
+ CHECK(p.players[1].last_failure.stage==3&&p.players[1].last_failure.reason==30);
+ d.stage=3;d.reason=29;CHECK(gated.decision(true,3,1,d));
+ CHECK(p.players[1].last_failure.reason==30&&p.players[1].last_failure.reserved[1]==77);
+ d.reason=28;d.actor=0xABC;CHECK(gated.decision(true,3,1,d));
+ CHECK(p.players[1].last_failure.reason==30&&p.players[1].reasons[28]==1);
+ CHECK(p.players[1].last_post_desired.stage==3&&p.players[1].last_post_desired.reason==28);
+ // A dependent scene rejection must leave the rig's original source failure
+ // independently available; the enclosing native post-desired visit cannot erase it.
+ d.reason=30;CHECK(gated.decision(true,3,1,d));
+ d.stage=2;d.reason=25;d.flags=re5::CameraFirstPerson;CHECK(gated.decision(true,3,1,d));
+ CHECK(p.players[1].last_post_desired.stage==3&&p.players[1].last_post_desired.reason==28);
+ // A later rig invocation can fail before it attempts another FPS sample.
+ // Retaining the preceding sample must not hide this new native failure.
+ ++d.input_frame;d.reason=25;CHECK(gated.decision(true,3,1,d));
+ CHECK(p.players[1].last_post_desired.stage==2&&p.players[1].last_post_desired.reason==25);
+ d.reason=27;CHECK(gated.decision(true,3,1,d));
+ CHECK(p.players[1].last_post_desired.stage==2&&p.players[1].last_post_desired.reason==27);
+ // A new lease permits a current native failure; old tags are not relabelled.
+ lease.request=4;d.stage=1;d.reason=2;CHECK(gated.decision(true,4,1,d));
+ CHECK(p.players[1].last_failure.reason==2&&p.players[1].last_failure.request_sequence==4);
+ CHECK(p.players[1].last_success.request_sequence==3);
  CHECK(allocations==allocations_before);
  std::puts("RE5 camera probe: fixed POD, default Off, one-try lock, retained samples, request histograms and both-player separation PASS");
 }

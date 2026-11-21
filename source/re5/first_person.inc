@@ -1,3 +1,53 @@
+// The viewmodel probe follows one existing callback. Only its leased wrapper
+// owns Detail; unmonitored calls forward to the original reader directly.
+namespace fps_probe {
+enum Operation : unsigned {None,Read,ReadFailed,Range,RangeFailed,Writable,WritableFailed,Value};
+struct Detail {
+ unsigned failure_file=0,failure_line=0,read_file=0,read_line=0,operation=None;
+ std::uintptr_t address=0;std::size_t size=0;
+ std::array<std::uint8_t,16> raw{};
+ std::uintptr_t item=0,weapon=0;unsigned anchor_reason=0;
+ int requested_players=-1; // No effective settings snapshot has been reached yet.
+ bool has_result=false;re5::CameraPose result{};
+};
+template<unsigned File> struct Trace {
+ Detail* detail=nullptr;
+ Trace()=default;
+ explicit Trace(Detail* p):detail(p){}
+ template<unsigned Other>Trace(Trace<Other> other):detail(other.detail){}
+ bool reject(unsigned line=__builtin_LINE())const{
+  if(detail&&!detail->failure_file){detail->failure_file=File;detail->failure_line=line;}
+  return false;
+ }
+ bool check(bool ok,unsigned line=__builtin_LINE())const{return ok||reject(line);}
+ void observe(Operation op,std::uintptr_t address,std::size_t size,const void* value,unsigned line)const{
+  if(!detail||detail->failure_file)return;
+  detail->read_file=File;detail->read_line=line;detail->operation=op;detail->address=address;detail->size=size;
+  detail->raw={};if(value)std::memcpy(detail->raw.data(),value,std::min(size,detail->raw.size()));
+ }
+ template<class T>bool get(std::uintptr_t base,std::size_t offset,T& out,unsigned line=__builtin_LINE())const{
+  const bool ok=memory.get(base,offset,out);
+  if(detail)observe(ok?Read:ReadFailed,base+offset,sizeof(T),ok?&out:nullptr,line);
+  return ok;
+ }
+ bool range(std::uintptr_t address,std::size_t size,unsigned line=__builtin_LINE())const{
+  const bool ok=memory.range(address,size);if(detail)observe(ok?Range:RangeFailed,address,size,nullptr,line);return ok;
+ }
+ bool write_range(std::uintptr_t address,std::size_t size,unsigned line=__builtin_LINE())const{
+  const bool ok=writable(nullptr,address,size);if(detail)observe(ok?Writable:WritableFailed,address,size,nullptr,line);return ok;
+ }
+ template<class T>T raw(const void* address,unsigned line=__builtin_LINE())const{
+  const auto value=re5::viewmodel::load<T>(address);
+  if(detail)observe(Value,reinterpret_cast<std::uintptr_t>(address),sizeof(T),&value,line);
+  return value;
+ }
+};
+using Core=Trace<1>;using Mesh=Trace<2>;using Ready=Trace<3>;
+unsigned requested_players(const re5::Settings& settings){
+ return unsigned(settings.players[0].first_person)|(unsigned(settings.players[1].first_person)<<1);
+}
+}
+
 #include "first_person_mesh.inc"
 namespace fps {
 using Address=std::uintptr_t;
@@ -18,42 +68,44 @@ struct Scene {
  Address stage=0;int index=-1;unsigned room=0;
  bool operator==(const Scene& other)const{return stage==other.stage&&index==other.index&&room==other.room;}
 };
-bool scene(Scene& s){
- return memory.get(main_base,re5::profile::offset<0x1CF7A40>(),s.stage)&&memory.get(s.stage,0x2c,s.index)&&s.index>=0&&s.index<64
-  &&memory.get(s.stage,std::size_t(s.index)*0x5f40+0x2af00,s.room);
+bool scene(Scene& s, fps_probe::Core trace={}){
+ return trace.check(trace.get(main_base,re5::profile::offset<0x1CF7A40>(),s.stage)&&trace.get(s.stage,0x2c,s.index)&&s.index>=0&&s.index<64
+  &&trace.get(s.stage,std::size_t(s.index)*0x5f40+0x2af00,s.room));
 }
 struct Pass {
  Address command=0,manager=0,camera=0,actor=0,renderer=0,item=0,weapon=0;
  unsigned view=0,serial=0,depth=0,action=0;Scene scene{};ControlFrame frame{};
 };
-bool admission(Pass& p){
+bool admission(Pass& p, fps_probe::Core trace={}){
  Address owner=0,component=0,ordinary=0;
- if(!first_person_verified||!api.equipped||p.frame.scope||!ordinary_camera(p.actor,0,ordinary)||ordinary!=p.camera)return false;
- if(!memory.get(p.camera,0xda0,component)||!memory.get(component,0x130,owner)||owner!=p.actor
-  ||!memory.get(p.actor,0x1b40,p.action)||!first_person_action(p.action))return false;
+ if(!first_person_verified||!api.equipped||p.frame.scope||!ordinary_camera(p.actor,0,ordinary)||ordinary!=p.camera)return trace.reject();
+ if(!trace.get(p.camera,0xda0,component)||!trace.get(component,0x130,owner)||owner!=p.actor
+  ||!trace.get(p.actor,0x1b40,p.action)||!first_person_action(p.action))return trace.reject();
  std::uint8_t forbidden=1;float blend=1;std::uint16_t type=0;Address action=0;
- if(!memory.get(p.actor,8,type)||type!=0x201||!memory.get(p.actor,0x1b60,action)||!memory.get(action,0x30,owner)||owner!=p.actor
-  ||!memory.get(p.actor,0x1a71,forbidden)||forbidden||!memory.get(p.actor,0x1b4c,forbidden)||forbidden
-  ||!memory.get(p.actor,0x1ab0,forbidden)||forbidden||!memory.get(component,0x197,forbidden)||forbidden
-  ||!memory.get(p.camera,0x2ec1,forbidden)||forbidden||!memory.get(p.camera,0x344,blend)||!std::isfinite(blend)||blend>0)return false;
+ if(!trace.get(p.actor,8,type)||type!=0x201||!trace.get(p.actor,0x1b60,action)||!trace.get(action,0x30,owner)||owner!=p.actor
+  ||!trace.get(p.actor,0x1a71,forbidden)||forbidden||!trace.get(p.actor,0x1b4c,forbidden)||forbidden
+  ||!trace.get(p.actor,0x1ab0,forbidden)||forbidden||!trace.get(component,0x197,forbidden)||forbidden
+  ||!trace.get(p.camera,0x2ec1,forbidden)||forbidden||!trace.get(p.camera,0x344,blend)||!std::isfinite(blend)||blend>0)return trace.reject();
  p.item=api.equipped(nullptr,p.actor);
- return p.item&&memory.get(p.item,0x30,p.weapon)&&p.weapon!=p.actor&&memory.get(p.weapon,0x48,owner)&&owner==p.actor
-  &&memory.get(p.weapon,0x1a10,owner)&&owner==p.actor;
+ return trace.check(p.item&&trace.get(p.item,0x30,p.weapon)&&p.weapon!=p.actor&&trace.get(p.weapon,0x48,owner)&&owner==p.actor
+  &&trace.get(p.weapon,0x1a10,owner)&&owner==p.actor);
 }
-bool identify(Address command,Address manager,unsigned view,Pass& p){
- if(!game_active.load(std::memory_order_acquire)||!settings_loaded.load(std::memory_order_acquire)||view>=2||!api.equipped)return false;
- re5::Settings settings;if(!runtime_settings(settings)||(!settings.players[0].first_person&&!settings.players[1].first_person))return false;
+bool identify(Address command,Address manager,unsigned view,Pass& p, fps_probe::Core trace={}){
+ if(!game_active.load(std::memory_order_acquire)||!settings_loaded.load(std::memory_order_acquire)||view>=2||!api.equipped)return trace.reject();
+ re5::Settings settings;const bool loaded=runtime_settings(settings);
+ if(trace.detail)trace.detail->requested_players=loaded?int(fps_probe::requested_players(settings)):0;
+ if(!loaded||(!settings.players[0].first_person&&!settings.players[1].first_person))return trace.reject();
  Address current=0;std::uint64_t tag=0;std::uint8_t enabled=0;
  p.command=command;p.view=view;p.manager=manager;
- if(!memory.get(main_base,re5::profile::offset<0x26A8550>(),current)||current!=manager
-  ||!memory.get(manager,0x60+view*0x200,enabled)||!enabled||!memory.get(manager,0x48+view*0x200,p.camera)||!memory.get(p.camera,0x130,p.actor)
+ if(!trace.get(main_base,re5::profile::offset<0x26A8550>(),current)||current!=manager
+  ||!trace.get(manager,0x60+view*0x200,enabled)||!enabled||!trace.get(manager,0x48+view*0x200,p.camera)||!trace.get(p.camera,0x130,p.actor)
   ||!ordinary_camera(p.actor,0,current)||p.camera!=current||!fresh_frame(p.actor,p.frame)
   ||p.frame.player.local_player>1||!p.frame.settings.first_person||!settings.players[p.frame.player.local_player].first_person||p.frame.scope
-  ||!memory.get(command,0x210,tag)||(tag>>48)!=1||((tag>>32)&255)!=view
-  ||!memory.get(command,0x60df8,p.depth)||!p.depth||!scene(p.scene)
-  ||!memory.get(main_base,re5::profile::offset<0x26A96A0>(),p.renderer)||!memory.get(p.renderer,0x67934,p.serial)
-)return false;
- return admission(p);
+  ||!trace.get(command,0x210,tag)||(tag>>48)!=1||((tag>>32)&255)!=view
+  ||!trace.get(command,0x60df8,p.depth)||!p.depth||!scene(p.scene,trace)
+  ||!trace.get(main_base,re5::profile::offset<0x26A96A0>(),p.renderer)||!trace.get(p.renderer,0x67934,p.serial)
+)return trace.reject();
+ return trace.check(admission(p,trace));
 }
 bool same(const Pass& a,const Pass& b){
  return a.actor==b.actor&&a.weapon==b.weapon&&a.item==b.item&&a.command==b.command&&a.camera==b.camera
@@ -66,46 +118,51 @@ struct Gpu {
 };
 struct Pool {
  unsigned* cursor=nullptr;unsigned used=0,amount=0;Address begin=0;
- bool plan(Address renderer,unsigned counter,unsigned limit,Address base,unsigned count,unsigned unit,unsigned headroom){
+ bool plan(Address renderer,unsigned counter,unsigned limit,Address base,unsigned count,unsigned unit,unsigned headroom, fps_probe::Core trace={}){
   const Address word=renderer+counter;unsigned capacity=0;
-  if((word&3)||!writable(nullptr,word,4)||!memory.get(renderer,limit,capacity)||capacity>INT32_MAX||!count||!base)return false;
+  if((word&3)||!trace.write_range(word,4)||!trace.get(renderer,limit,capacity)||capacity>INT32_MAX||!count||!base)return trace.reject();
   cursor=reinterpret_cast<unsigned*>(word);used=__atomic_load_n(cursor,__ATOMIC_ACQUIRE);amount=count;
-  if(used>=capacity||count>=capacity-used||headroom>=capacity-used-count)return false;
+  if(trace.detail)trace.observe(fps_probe::Value,word,sizeof(used),&used,__LINE__);
+  if(used>=capacity||count>=capacity-used||headroom>=capacity-used-count)return trace.reject();
   const auto displacement=std::size_t(used)*unit;
-  if(base>UINTPTR_MAX-displacement)return false;
-  begin=base+displacement;return writable(nullptr,begin,std::size_t(amount)*unit);
+  if(base>UINTPTR_MAX-displacement)return trace.reject();
+  begin=base+displacement;return trace.check(trace.write_range(begin,std::size_t(amount)*unit));
  }
- bool take(){unsigned expected=used;return __atomic_compare_exchange_n(cursor,&expected,used+amount,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);}
+ bool take(fps_probe::Core trace={}){
+  unsigned expected=used;const bool claimed=__atomic_compare_exchange_n(cursor,&expected,used+amount,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+  if(trace.detail)trace.observe(fps_probe::Value,reinterpret_cast<Address>(cursor),sizeof(expected),&expected,__LINE__);
+  return trace.check(claimed);
+ }
 };
-bool gpu(const Pass& p,const fps_mesh::Resource& body,const fps_mesh::Subset& subset,Gpu& g){
+bool gpu(const Pass& p,const fps_mesh::Resource& body,const fps_mesh::Subset& subset,Gpu& g, fps_probe::Core trace={}){
  const auto command=p.command,renderer=p.renderer;Address defs=0;
- if(!memory.get(command,0x10,defs)||!writable(nullptr,command+0x28,16))return false;
+ if(!trace.get(command,0x10,defs)||!trace.write_range(command+0x28,16))return trace.reject();
  unsigned size=0;
  for(auto entry:{0xb78u,0xb60u}){
   Address def=0,defaults=0;std::uint16_t words=0;
-  if(!memory.get(defs,entry,def)||!memory.get(def,0x28,words)||words<(entry==0xb78?24:108)
-   ||!memory.get(def,0x38,defaults)||!memory.range(defaults,unsigned(words)*4))return false;
+  if(!trace.get(defs,entry,def)||!trace.get(def,0x28,words)||words<(entry==0xb78?24:108)
+   ||!trace.get(def,0x38,defaults)||!trace.range(defaults,unsigned(words)*4))return trace.reject();
   size+=(unsigned(words)*4+255)&~255u;if(entry==0xb78)g.light_bytes=size;
  }
  Address ring=0,cpu=0;fps_mesh::Buffer binding;
- if(!memory.get(renderer,0x106f650+(p.serial%3)*8,ring)||!fps_mesh::buffer(ring,0x1cc4420,binding)
-  ||!memory.get(renderer,0x106f670,cpu)||cpu!=binding.cpu)return false;
+ if(!trace.get(renderer,0x106f650+(p.serial%3)*8,ring)||!fps_mesh::buffer(ring,0x1cc4420,binding,trace)
+  ||!trace.get(renderer,0x106f670,cpu)||cpu!=binding.cpu)return trace.reject();
  const unsigned primitive_bytes=subset.count*56;
  // Native page refills adopt base + oldCursor without realigning it.
  // Preserve the residue for the next native caller as well as our own view.
  Address arena=0;const unsigned bytes=(2*size+255+0x2b0+primitive_bytes+4095u)&~4095u;
  Pool cpu_pool,index_pool;
- if(!memory.get(renderer,0x6f5f8+(p.serial%3)*8,arena)
-  ||!cpu_pool.plan(renderer,0x6f610,0x6f614,arena,bytes,1,4096)
-  ||!index_pool.plan(renderer,0x106f684,0x106f67c,cpu,subset.index_count,2,3)
-  ||index_pool.used>binding.bytes/2||subset.index_count>binding.bytes/2-index_pool.used)return false;
+ if(!trace.get(renderer,0x6f5f8+(p.serial%3)*8,arena)
+  ||!cpu_pool.plan(renderer,0x6f610,0x6f614,arena,bytes,1,4096,trace)
+  ||!index_pool.plan(renderer,0x106f684,0x106f67c,cpu,subset.index_count,2,3,trace)
+  ||index_pool.used>binding.bytes/2||subset.index_count>binding.bytes/2-index_pool.used)return trace.reject();
  // A native fetch-add commits even on failure. Claim only from each validated
  // snapshot, leaving an ordinary native page and triangle available. If the
  // second cursor raced, the first bounded slice dies with its native frame.
- if(!cpu_pool.take()||!index_pool.take())return false;
+ if(!cpu_pool.take(trace)||!index_pool.take(trace))return trace.reject();
  g.world_begin=(cpu_pool.begin+255)&~Address(255);g.set_begin=g.world_begin+size;g.set_end=g.set_begin+size;
  g.model=g.set_end;g.primitive=g.model+0x2b0;g.index=index_pool.begin;g.count=subset.count;
- unsigned serial=0;if(!memory.get(renderer,0x67934,serial)||serial!=p.serial)return false;
+ unsigned serial=0;if(!trace.get(renderer,0x67934,serial)||serial!=p.serial)return trace.reject();
  std::memcpy(reinterpret_cast<void*>(g.model),reinterpret_cast<const void*>(body.rmodel),0x2b0);
  std::memcpy(reinterpret_cast<void*>(g.model+0xd0),&ring,8);
  std::memcpy(reinterpret_cast<void*>(g.model+0x90),&g.primitive,8);
@@ -120,12 +177,12 @@ bool gpu(const Pass& p,const fps_mesh::Resource& body,const fps_mesh::Subset& su
  return true;
 }
 struct Camera {Matrix view{},projection{};Rect rect{};float distance=0;};
-bool camera(Address command,Camera& c){
+bool camera(Address command,Camera& c, fps_probe::Core trace={}){
  Address payload=0;
- if(!memory.get(command,0x19f0,payload))return false;
+ if(!trace.get(command,0x19f0,payload))return trace.reject();
  payload&=~Address(15);
- return memory.get(payload,0x70,c.view)&&memory.get(payload,0xb0,c.projection)&&memory.get(payload,0x5c,c.distance)
-  &&std::isfinite(c.distance)&&memory.get(command,0x144,c.rect)&&c.rect.right>c.rect.left&&c.rect.bottom>c.rect.top&&c.rect.right<=16384&&c.rect.bottom<=16384;
+ return trace.check(trace.get(payload,0x70,c.view)&&trace.get(payload,0xb0,c.projection)&&trace.get(payload,0x5c,c.distance)
+  &&std::isfinite(c.distance)&&trace.get(command,0x144,c.rect)&&c.rect.right>c.rect.left&&c.rect.bottom>c.rect.top&&c.rect.right<=16384&&c.rect.bottom<=16384);
 }
 void set_cursor(Address command,Address start,Address end){const Address range[]{start,end};std::memcpy(reinterpret_cast<void*>(command+0x28),range,sizeof(range));}
 re4::ViewmodelMode mode(unsigned action){
@@ -150,29 +207,29 @@ struct Sources {
  std::uint8_t sex=0,hand=0,status=0;
  bool operator==(const Sources&)const=default;
 };
-bool model_source(Address unit,ModelSource& s){
- return memory.get(unit,0x118,s.model)&&s.model&&memory.get(unit,0x8c8,s.skeleton)&&s.skeleton&&memory.get(unit,0x8d0,s.map)
-  &&memory.get(unit,0x128,s.materials)&&memory.get(unit,0x130,s.material_count)&&memory.get(unit,0x8c0,s.bone_count)&&memory.get(unit,0x155c,s.palette)
-  &&memory.get(s.model,0x70,s.hierarchy)&&memory.get(s.model,0x80,s.local_bind)&&memory.get(s.model,0x88,s.inverse_bind)
-  &&memory.get(s.model,0x90,s.primitive)&&memory.get(s.model,0xd0,s.indices)&&memory.get(s.model,0xd8,s.vertices);
+bool model_source(Address unit,ModelSource& s, fps_probe::Core trace={}){
+ return trace.check(trace.get(unit,0x118,s.model)&&s.model&&trace.get(unit,0x8c8,s.skeleton)&&s.skeleton&&trace.get(unit,0x8d0,s.map)
+  &&trace.get(unit,0x128,s.materials)&&trace.get(unit,0x130,s.material_count)&&trace.get(unit,0x8c0,s.bone_count)&&trace.get(unit,0x155c,s.palette)
+  &&trace.get(s.model,0x70,s.hierarchy)&&trace.get(s.model,0x80,s.local_bind)&&trace.get(s.model,0x88,s.inverse_bind)
+  &&trace.get(s.model,0x90,s.primitive)&&trace.get(s.model,0xd0,s.indices)&&trace.get(s.model,0xd8,s.vertices));
 }
-bool sources(Address actor,Address camera,Address item,Address weapon,Sources& s){
+bool sources(Address actor,Address camera,Address item,Address weapon,Sources& s, fps_probe::Core trace={}){
  s={};s.actor=actor;s.camera=camera;s.item=item;s.weapon=weapon;
  Address owner=0,gun_motion=0,inventory=0;std::uint16_t count=0;
- return model_source(actor,s.body)&&model_source(weapon,s.gun)&&memory.get(actor,0x1a80,owner)&&owner==camera
-  &&memory.get(camera,0xda0,s.component)&&memory.get(s.component,0x130,owner)&&owner==actor&&memory.get(actor,0x2570,s.neck)
-  &&memory.get(item,0x30,owner)&&owner==weapon&&memory.get(weapon,0x48,owner)&&owner==actor&&memory.get(weapon,0x1a10,owner)&&owner==actor
-  &&memory.get(item,0x20,s.status)&&memory.get(item,8,s.item_id)&&(s.item_id>>8)==1&&(s.item_id&255)<0x90
-  &&memory.get(actor,0x2700,s.sex)&&s.sex<2&&memory.get(actor,0x2701,s.hand)&&s.hand<2
-  &&memory.get(actor,s.hand?0x363c:0x3638,s.side_joint)&&memory.get(weapon,0x50,s.joint)&&s.joint==s.side_joint&&memory.get(weapon,0x54,s.order)
-  &&memory.get(main_base,0x1aaef28,inventory)&&inventory==main_base+0x1cfc510&&memory.get(inventory,(s.item_id&255)*0x50+0x44,s.attachment)
-  &&memory.get(actor,0x15d0,s.motion)&&s.motion&&memory.get(weapon,s.sex?0x15b8:0x15b0,gun_motion)&&gun_motion==s.motion
-  &&memory.get(s.motion,0x70,s.bank)&&memory.get(s.bank,6,count)&&count>0x1a&&count<=4096
-  &&memory.get(s.bank,8+0x1a*8,s.ready)&&s.ready&&memory.get(s.ready,0,s.ready_tracks)
-  &&(count<=0x3d||memory.get(s.bank,8+0x3d*8,s.waist))&&(!s.waist||memory.get(s.waist,0,s.waist_tracks));
+ return trace.check(model_source(actor,s.body,trace)&&model_source(weapon,s.gun,trace)&&trace.get(actor,0x1a80,owner)&&owner==camera
+  &&trace.get(camera,0xda0,s.component)&&trace.get(s.component,0x130,owner)&&owner==actor&&trace.get(actor,0x2570,s.neck)
+  &&trace.get(item,0x30,owner)&&owner==weapon&&trace.get(weapon,0x48,owner)&&owner==actor&&trace.get(weapon,0x1a10,owner)&&owner==actor
+  &&trace.get(item,0x20,s.status)&&trace.get(item,8,s.item_id)&&(s.item_id>>8)==1&&(s.item_id&255)<0x90
+  &&trace.get(actor,0x2700,s.sex)&&s.sex<2&&trace.get(actor,0x2701,s.hand)&&s.hand<2
+  &&trace.get(actor,s.hand?0x363c:0x3638,s.side_joint)&&trace.get(weapon,0x50,s.joint)&&s.joint==s.side_joint&&trace.get(weapon,0x54,s.order)
+  &&trace.get(main_base,0x1aaef28,inventory)&&inventory==main_base+0x1cfc510&&trace.get(inventory,(s.item_id&255)*0x50+0x44,s.attachment)
+  &&trace.get(actor,0x15d0,s.motion)&&s.motion&&trace.get(weapon,s.sex?0x15b8:0x15b0,gun_motion)&&gun_motion==s.motion
+  &&trace.get(s.motion,0x70,s.bank)&&trace.get(s.bank,6,count)&&count>0x1a&&count<=4096
+  &&trace.get(s.bank,8+0x1a*8,s.ready)&&s.ready&&trace.get(s.ready,0,s.ready_tracks)
+  &&(count<=0x3d||trace.get(s.bank,8+0x3d*8,s.waist))&&(!s.waist||trace.get(s.waist,0,s.waist_tracks)));
 }
-bool current(const Sources& expected){
- Sources live;return sources(expected.actor,expected.camera,expected.item,expected.weapon,live)&&live==expected;
+bool current(const Sources& expected, fps_probe::Core trace={}){
+ Sources live;return trace.check(sources(expected.actor,expected.camera,expected.item,expected.weapon,live,trace)&&live==expected);
 }
 struct CameraSample {
  Address actor=0,command=0,camera=0,item=0,weapon=0;Sources sources{};Scene scene{};
@@ -180,40 +237,54 @@ struct CameraSample {
  float height=0;re5::CameraPose pose{},native{};
 };
 re5::FrameSnapshot<CameraSample> camera_samples[2];
-bool sample_camera(const ControlFrame& frame,Address camera,const re5::CameraPose& native,std::uint64_t now){
+__attribute__((noinline)) bool monitored_anchor(const ControlFrame& frame,Address camera,const re5::CameraPose& native,re5::CameraPose& result,fps_probe::Detail& detail){
+ // anchored_pose already identifies its precise failure from its original
+ // arguments, reads and computed locals. The observer never rereads the rig.
+ re5::CameraProbeDecision observation{};
+ const bool ok=anchored_pose(frame,camera,native,result,false,&observation);
+ detail.anchor_reason=observation.reason;return ok;
+}
+bool sample_camera(const ControlFrame& frame,Address camera,const re5::CameraPose& native,std::uint64_t now, fps_probe::Core trace={}){
  const auto actor=frame.player.actor;Scene current;
  re5::Settings settings;
  if(!api.equipped||frame.player.local_player>1||!frame.generation||!frame.frame||!runtime_settings(settings)
-  ||!settings.players[frame.player.local_player].first_person||!scene(current))return false;
+  ||!settings.players[frame.player.local_player].first_person||!scene(current,trace))return trace.reject();
  Pass admitted;admitted.actor=actor;admitted.camera=camera;admitted.frame=frame;
- if(!admission(admitted))return false;
+ const bool admitted_source=admission(admitted,trace);
+ if(trace.detail){trace.detail->item=admitted.item;trace.detail->weapon=admitted.weapon;}
+ if(!admitted_source)return trace.reject();
  const auto item=admitted.item,weapon=admitted.weapon;const auto action=admitted.action;
- Sources identity;if(!sources(actor,camera,item,weapon,identity))return false;
+ Sources identity;if(!sources(actor,camera,item,weapon,identity,trace))return trace.reject();
  auto& channel=camera_samples[frame.player.local_player];CameraSample sample;
  const bool previous=channel.read(sample)&&sample.actor==actor&&sample.command==frame.player.command&&sample.camera==camera
   &&sample.sources.body==identity.body&&sample.sources.neck==identity.neck&&sample.sources.component==identity.component&&sample.generation==frame.generation&&sample.scene==current&&now>=sample.tick&&now-sample.tick<=1920000;
- if(previous&&sample.frame>frame.frame)return false;
- Vec root{};if(!memory.get(actor,0x100,root)||!re5::camera_detail::finite(root))return false;
+ if(previous&&sample.frame>frame.frame)return trace.reject();
+ Vec root{};if(!trace.get(actor,0x100,root)||!re5::camera_detail::finite(root))return trace.reject();
  float height=sample.height;
  if(!previous){
-  float head[3]{};if(!head_anchor(actor,head))return false;
-  height=head[1]-root[1];if(!std::isfinite(height)||height<=0||height>10000)return false;
+  float head[3]{};if(!head_anchor(actor,head))return trace.reject();
+  height=head[1]-root[1];if(!std::isfinite(height)||height<=0||height>10000)return trace.reject();
  }
  re5::CameraPose result=native;
- if(action<=8&&frame.settings.free_camera&&frame.settings.unified_controls&&!anchored_pose(frame,camera,native,result))return false;
+ if(action<=8&&frame.settings.free_camera&&frame.settings.unified_controls){
+  const bool anchored=trace.detail?monitored_anchor(frame,camera,native,result,*trace.detail):anchored_pose(frame,camera,native,result);
+  if(!anchored)return trace.reject();
+ }
  auto direction=re5::camera_detail::subtract(result.target,result.eye);
  if(frame.settings.free_camera&&!frame.settings.unified_controls){
   Vec offset{};const bool free=action<=8&&input_unfrozen(actor);
-  if(!orbit_offset(frame,now,free,native,offset))return false;
+  if(!orbit_offset(frame,now,free,native,offset))return trace.reject();
   direction=re5::camera_detail::scale(offset,-1.f);
  }
  result.eye=root;result.eye[1]+=height;
  result.target=re5::camera_detail::add(result.eye,direction);
  const auto forward=re5::camera_detail::subtract(result.target,result.eye),right=re5::camera_detail::cross(forward,result.up);
  if(!re5::camera_detail::finite(result.eye)||!re5::camera_detail::finite(result.target)||!re5::camera_detail::finite(result.up)
-  ||re5::camera_detail::dot(right,right)<.000001f)return false;
+  ||re5::camera_detail::dot(right,right)<.000001f)return trace.reject();
  sample={actor,frame.player.command,camera,item,weapon,identity,current,frame.generation,frame.frame,now,height,result,native};
- return channel.publish(sample);
+ const bool published=channel.publish(sample);
+ if(published&&trace.detail){trace.detail->result=result;trace.detail->has_result=true;}
+ return trace.check(published);
 }
 
 bool affine(const Matrix& m){
@@ -227,78 +298,78 @@ Matrix product(const Matrix& a,const Matrix& b){
  }
  return result;
 }
-bool bind(const fps_mesh::Resource& r,unsigned logical,Matrix& result,unsigned& index){
+bool bind(const fps_mesh::Resource& r,unsigned logical,Matrix& result,unsigned& index, fps_probe::Core trace={}){
  std::uint8_t j=255,live=255;Address map=0;
- if(logical>255||!memory.get(r.rmodel,0x160+logical,j)||j>=r.bone_count
-  ||!memory.get(r.model,0x8d0,map)||!memory.get(map,logical,live)||j!=live)return false;
- Matrix inverse{};if(!memory.get(r.inverse_bind,j*sizeof(Matrix),inverse)||!affine(inverse))return false;
+ if(logical>255||!trace.get(r.rmodel,0x160+logical,j)||j>=r.bone_count
+  ||!trace.get(r.model,0x8d0,map)||!trace.get(map,logical,live)||j!=live)return trace.reject();
+ Matrix inverse{};if(!trace.get(r.inverse_bind,j*sizeof(Matrix),inverse)||!affine(inverse))return trace.reject();
  re4::ViewMatrix3x4 transposed{};double restored[3][4];
  for(unsigned i=0;i<3;++i)for(unsigned k=0;k<4;++k)transposed.m[i][k]=inverse.m[k][i];
- if(!re4::viewmodel_detail::inverse(transposed,restored))return false;
+ if(!re4::viewmodel_detail::inverse(transposed,restored))return trace.reject();
  result={};for(unsigned i=0;i<3;++i)for(unsigned k=0;k<4;++k)result.m[k][i]=float(restored[i][k]);
- result.m[3][3]=1;index=j;return affine(result);
+ result.m[3][3]=1;index=j;return trace.check(affine(result));
 }
-bool descriptor(Address table,Address& object){
+bool descriptor(Address table,Address& object, fps_probe::Core trace={}){
  // The virtual getter for each admitted uWeapon class is a leaf
  // ADRP X0 / ADD X0,X0,imm12 / RET. Resolve its native descriptor without
  // executing a pointer obtained from a potentially stale model.
  Address fn=0;
- if(!memory.get(table,0x28,fn)||fn<main_base||fn-main_base>0x1196000-12||(fn&3))return false;
+ if(!trace.get(table,0x28,fn)||fn<main_base||fn-main_base>0x1196000-12||(fn&3))return trace.reject();
  std::array<unsigned,3> code{};
- if(!memory.get(fn,0,code)||(code[0]&0x9f00001f)!=0x90000000||(code[1]&0xffc003ff)!=0x91000000||code[2]!=0xd65f03c0)return false;
+ if(!trace.get(fn,0,code)||(code[0]&0x9f00001f)!=0x90000000||(code[1]&0xffc003ff)!=0x91000000||code[2]!=0xd65f03c0)return trace.reject();
  int pages=int(((code[0]>>5)&0x7ffff)*4+((code[0]>>29)&3));
  if(pages&(1<<20))pages-=1<<21;
  object=Address(std::int64_t(fn&~Address(4095))+std::int64_t(pages)*4096+((code[1]>>10)&4095));
  Address ancestor=object;
  for(unsigned i=0;i<16&&ancestor>=main_base&&ancestor-main_base<re5::profile::main_size-0x38;++i){
   if(ancestor==main_base+0x1d780f0)return true;
-  if(!memory.get(ancestor,0x20,ancestor))break;
+  if(!trace.get(ancestor,0x20,ancestor))break;
  }
- return false;
+ return trace.reject();
 }
 #include "first_person_ready.inc"
 struct Bore {Matrix neutral{},current{};Vec hand_pivot{};unsigned axis=0;float sign=1;};
-bool bore(const Pass& p,const fps_mesh::Resource& body,const fps_mesh::Resource& gun,Bore& result){
+bool bore(const Pass& p,const fps_mesh::Resource& body,const fps_mesh::Resource& gun,Bore& result, fps_probe::Core trace={}){
  Address desc=0;unsigned flags=0,id=0,selector=0,hand=0,physical=0;
- if(!descriptor(gun.table,desc)||!memory.get(desc,0x34,flags)||!memory.get(p.item,8,id)||(id>>8)!=1||(id&255)>=0x90
-  ||!memory.get(main_base,0x1d0f6b0+(id&255)*0x140+0x94,selector)||!memory.get(p.weapon,0x50,hand))return false;
+ if(!descriptor(gun.table,desc,trace)||!trace.get(desc,0x34,flags)||!trace.get(p.item,8,id)||(id>>8)!=1||(id&255)>=0x90
+  ||!trace.get(main_base,0x1d0f6b0+(id&255)*0x140+0x94,selector)||!trace.get(p.weapon,0x50,hand))return trace.reject();
  const unsigned logical=(flags&0xffff00)==0x13000?17:100;
  std::uint8_t mapping=255;
- if(!memory.get(gun.rmodel,0x160+logical,mapping))return false;
+ if(!trace.get(gun.rmodel,0x160+logical,mapping))return trace.reject();
  Matrix bore_bind{},hand_bind{},grip{},root{};
- if(!bind(gun,mapping==255?0:logical,bore_bind,physical)||!memory.get(gun.bones,physical*0xc0+0x20,result.current)||!affine(result.current)
-  ||!ready_hand(p,body,hand,hand_bind)||!authored_grip(p,id,hand,grip)||!memory.get(p.actor,0xd0,root)||!affine(root))return false;
+ if(!bind(gun,mapping==255?0:logical,bore_bind,physical,trace)||!trace.get(gun.bones,physical*0xc0+0x20,result.current)||!affine(result.current)
+  ||!ready_hand(p,body,hand,hand_bind,trace)||!authored_grip(p,id,hand,grip,trace)||!trace.get(p.actor,0xd0,root)||!affine(root))return trace.reject();
  const auto hand_world=product(hand_bind,root);
  for(unsigned i=0;i<3;++i)result.hand_pivot[i]=hand_world.m[3][i];
  result.neutral=product(product(bore_bind,grip),hand_world);
  result.axis=selector==1||selector==2?2u:0u;result.sign=selector==1?1.f:-1.f;
- return affine(result.neutral);
+ return trace.check(affine(result.neutral));
 }
 bool unit(Vec& v){
  const float length=std::sqrt(re5::camera_detail::dot(v,v));
  if(!std::isfinite(length)||length<.00001f)return false;
  v=re5::camera_detail::scale(v,1/length);return true;
 }
-bool view(const Camera& camera,const Matrix& displayed,const Bore& source,float aim,Matrix& result){
+bool view(const Camera& camera,const Matrix& displayed,const Bore& source,float aim,Matrix& result, fps_probe::Core trace={}){
  using namespace re5::camera_detail;
- for(auto& row:camera.projection.m)for(float f:row)if(!std::isfinite(f))return false;
+ for(auto& row:camera.projection.m)for(float f:row)if(!std::isfinite(f))return trace.reject();
  if(!affine(camera.view)||camera.projection.m[0][0]<=0||camera.projection.m[1][1]<=0||camera.projection.m[2][3]!=-1
-  ||camera.projection.m[3][3]!=0)return false;
+  ||camera.projection.m[3][3]!=0)return trace.reject();
  Vec forward{},up{},anchor{};
  for(unsigned k=0;k<3;++k){forward[k]=source.sign*source.neutral.m[source.axis][k];up[k]=source.neutral.m[1][k];anchor[k]=source.neutral.m[3][k];}
- if(!unit(forward)||!unit(up))return false;
- Vec right=cross(forward,up);if(!unit(right))return false;up=cross(right,forward);
+ if(!unit(forward)||!unit(up))return trace.reject();
+ Vec right=cross(forward,up);if(!unit(right))return trace.reject();up=cross(right,forward);
  if(aim>0){
   // A deliberate aim turn is already present in the native animated gun.
   // Carry the authored neutral hand-to-muzzle frame through the stable
   // commanded yaw/pitch before measuring the remaining pose displacement.
   Vec command{-displayed.m[0][2],-displayed.m[1][2],-displayed.m[2][2]};
-  if(!unit(command))return false;
+  if(!unit(command))return trace.reject();
   Vec heading{forward[0],0,forward[2]},toward{command[0],0,command[2]};
   const float neutral_pitch=std::atan2(forward[1],std::hypot(forward[0],forward[2]));
   const float command_pitch=std::atan2(command[1],std::hypot(command[0],command[2]));
   if(!unit(heading)){
-   heading={right[2],0,-right[0]};if(!unit(heading))return false;
+   heading={right[2],0,-right[0]};if(!unit(heading))return trace.reject();
   }
   if(!unit(toward))toward=heading;
   const float turn=aim*std::atan2(cross(heading,toward)[1],dot(heading,toward));
@@ -315,10 +386,10 @@ bool view(const Camera& camera,const Matrix& displayed,const Bore& source,float 
  // frame, then transpose into RE5 row storage and restore its -Z convention.
  // This equals transpose(delta_world) * native_view and avoids inverting V.
  const float depth=55.f;
- if(!re4::viewmodel_matrix(reference,optical,2*std::atan(tangent),aspect,depth,aim,delta))return false;
+ if(!re4::viewmodel_matrix(reference,optical,2*std::atan(tangent),aspect,depth,aim,delta))return trace.reject();
  result={};
  for(unsigned k=0;k<4;++k)for(unsigned j=0;j<3;++j)result.m[k][j]=delta.m[j][k]*(j==2?-1.f:1.f);
- result.m[3][3]=1;return affine(result);
+ result.m[3][3]=1;return trace.check(affine(result));
 }
 struct Slot {
  std::atomic<std::uint64_t> thread{0};Pass pass{};unsigned nested=0;
@@ -344,13 +415,13 @@ struct Slot {
  Scene transition_scene{};re4::ViewmodelTransition transition;
  fps_mesh::Subset subset{};
 } slots[2];
-bool route(Slot& slot,Address core){
+bool route(Slot& slot,Address core, fps_probe::Core trace={}){
  Address expected=0,table=0,jobs=0;unsigned workers=0;std::uint8_t serial=0;
- if(!memory.get(main_base,0x26aa270,expected)||core!=expected||!memory.get(core,0,table)||table!=main_base+0x1cd4560
-  ||!memory.get(main_base,0x26a8ba8,jobs)||!memory.get(jobs,0xa4,workers)||!workers||workers>3
-  ||!memory.get(main_base,0x26a07c0,serial))return false;
+ if(!trace.get(main_base,0x26aa270,expected)||core!=expected||!trace.get(core,0,table)||table!=main_base+0x1cd4560
+  ||!trace.get(main_base,0x26a8ba8,jobs)||!trace.get(jobs,0xa4,workers)||!workers||workers>3
+  ||!trace.get(main_base,0x26a07c0,serial))return trace.reject();
  slot.child_count=!serial&&workers>1?workers:0;slot.children=core+0x1850;
- return !slot.child_count||memory.range(slot.children,slot.child_count*0x67610);
+ return trace.check(!slot.child_count||trace.range(slot.children,slot.child_count*0x67610));
 }
 bool owns_submission(const Slot& slot,Address cmd,Address unit){
  const auto& p=slot.pass;Address owner=0,ptr=0;std::uint64_t tag=0;unsigned depth=0,frame=0;
@@ -370,12 +441,12 @@ bool owns_submission(const Slot& slot,Address cmd,Address unit){
   &&memory.get(p.camera,0x130,owner)&&owner==p.actor&&memory.get(p.actor,0x1a80,ptr)&&ptr==p.camera;
  return accepted&&slot.source_current(slot.last_receipt,slot.sources);
 }
-bool awaiting(const Pass& p,CameraSample& sample){
- return camera_samples[p.frame.player.local_player].read(sample)&&sample.actor==p.actor&&sample.camera==p.camera
+bool awaiting(const Pass& p,CameraSample& sample, fps_probe::Core trace={}){
+ return trace.check(camera_samples[p.frame.player.local_player].read(sample)&&sample.actor==p.actor&&sample.camera==p.camera
   &&sample.command==p.frame.player.command&&sample.item==p.item&&sample.weapon==p.weapon&&sample.scene==p.scene
-  &&sample.frame==p.frame.frame&&sample.generation==p.frame.generation;
+  &&sample.frame==p.frame.frame&&sample.generation==p.frame.generation);
 }
-bool camera_synced(const CameraSample& s,const Camera& c){
+bool camera_synced(const CameraSample& s,const Camera& c, fps_probe::Core trace={}){
  const auto aim=re5::camera_detail::subtract(s.native.target,s.native.eye);
  Vec forward{},eye{};double distance=0;
  for(unsigned i=0;i<3;++i){
@@ -384,16 +455,16 @@ bool camera_synced(const CameraSample& s,const Camera& c){
   distance+=double(eye[i]-s.native.eye[i])*(eye[i]-s.native.eye[i]);
  }
  auto direction=aim;
- return distance<.25&&unit(direction)&&unit(forward)&&re5::camera_detail::dot(forward,direction)>.9999f;
+ return trace.check(distance<.25&&unit(direction)&&unit(forward)&&re5::camera_detail::dot(forward,direction)>.9999f);
 }
-bool optical_view(const re5::CameraPose& pose,Matrix& out){
+bool optical_view(const re5::CameraPose& pose,Matrix& out, fps_probe::Core trace={}){
  using namespace re5::camera_detail;
  auto forward=subtract(pose.target,pose.eye);auto right=cross(forward,pose.up);
- if(!unit(forward)||!unit(right))return false;
+ if(!unit(forward)||!unit(right))return trace.reject();
  const auto up=cross(right,forward);out={};
  for(unsigned i=0;i<3;++i){out.m[i][0]=right[i];out.m[i][1]=up[i];out.m[i][2]=-forward[i];}
  for(unsigned j=0;j<3;++j)for(unsigned i=0;i<3;++i)out.m[3][j]-=pose.eye[i]*out.m[i][j];
- out.m[3][3]=1;return affine(out);
+ out.m[3][3]=1;return trace.check(affine(out));
 }
 struct Display {Address actor=0,camera=0,command=0,renderer=0;Scene scene{};unsigned view=0,serial=0;
  std::uint64_t frame=0,generation=0,receipt=0;Matrix optical{},projection{};Sources sources{};};
@@ -406,30 +477,30 @@ void submit(const fps_mesh::Resource& resource,Address command,Address model,con
  api.draw(resource.model,command,model,resource.materials,bounds.data(),0x3f,state);
  api.pop(command,0);
 }
-bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,std::uint64_t receipt){
+bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,std::uint64_t receipt, fps_probe::Core trace={}){
  fps_mesh::Resource body{},gun{};Camera cam;Address shaders=0;
  std::array<float,4> body_bounds{},gun_bounds{};
- if(!camera(p.command,cam)||!camera_synced(sample,cam)||!fps_mesh::resource(p.actor,body)||!fps_mesh::resource(p.weapon,gun)
-  ||body.rmodel!=sample.sources.body.model||body.bones!=sample.sources.body.skeleton||gun.rmodel!=sample.sources.gun.model||gun.bones!=sample.sources.gun.skeleton||!memory.get(main_base,re5::profile::offset<0x26A9AF8>(),shaders)
-  ||!memory.get(p.actor,0x4d0,body_bounds)||!memory.get(p.weapon,0x4d0,gun_bounds))return false;
- for(unsigned i=0;i<3;++i)if(!std::isfinite(body_bounds[i])||!std::isfinite(gun_bounds[i]))return false;
+ if(!camera(p.command,cam,trace)||!camera_synced(sample,cam,trace)||!fps_mesh::resource(p.actor,body,trace)||!fps_mesh::resource(p.weapon,gun,trace)
+  ||body.rmodel!=sample.sources.body.model||body.bones!=sample.sources.body.skeleton||gun.rmodel!=sample.sources.gun.model||gun.bones!=sample.sources.gun.skeleton||!trace.get(main_base,re5::profile::offset<0x26A9AF8>(),shaders)
+  ||!trace.get(p.actor,0x4d0,body_bounds)||!trace.get(p.weapon,0x4d0,gun_bounds))return trace.reject();
+ for(unsigned i=0;i<3;++i)if(!std::isfinite(body_bounds[i])||!std::isfinite(gun_bounds[i]))return trace.reject();
  body_bounds[3]=gun_bounds[3]=0;
  if(slot.generation!=p.frame.generation||slot.presentation_epoch!=p.frame.presentation_epoch||slot.sources!=sample.sources||!(slot.transition_scene==p.scene)){
   slot.transition.reset();slot.generation=p.frame.generation;slot.presentation_epoch=p.frame.presentation_epoch;slot.transition_scene=p.scene;
  }
  re4::ViewmodelSample placement;Bore source;Matrix presentation,world;
- if(!bore(p,body,gun,source)||!slot.transition.update({{p.actor,p.weapon,p.frame.generation},p.frame.frame,p.frame.tick,mode(p.action),true},placement)
-  ||!optical_view(sample.pose,world)||!view(cam,world,source,placement.aim,presentation)||!fps_mesh::build(body,shaders,slot.subset))return false;
+ if(!bore(p,body,gun,source,trace)||!slot.transition.update({{p.actor,p.weapon,p.frame.generation},p.frame.frame,p.frame.tick,mode(p.action),true},placement)
+  ||!optical_view(sample.pose,world,trace)||!view(cam,world,source,placement.aim,presentation,trace)||!fps_mesh::build(body,shaders,slot.subset,trace))return trace.reject();
  Pass live;
- if(!identify(p.command,p.manager,p.view,live)||!same(live,p)||!current(sample.sources))return false;
+ if(!identify(p.command,p.manager,p.view,live,trace)||!same(live,p)||!current(sample.sources,trace))return trace.reject();
  // The full native copy contains the camera, viewport, dirty flags, cached
  // GPU state and every uniform binding. Native packet capture is immutable.
  // Local model scopes and the conditional scope inside D13000 need two
  // additional stack records. The native array ends before the journal.
  unsigned uniforms=0;std::array<Address,2> prior{};
- if(!memory.get(p.command,0x28,prior)||!memory.get(p.command,8,uniforms)||uniforms<0x641||uniforms>4096||p.depth>2
-  ||!writable(nullptr,p.command+0x118,0x218+uniforms*16)
-  ||!writable(nullptr,p.command+0x10330+p.depth*0x10218,3*0x10218))return false;
+ if(!trace.get(p.command,0x28,prior)||!trace.get(p.command,8,uniforms)||uniforms<0x641||uniforms>4096||p.depth>2
+  ||!trace.write_range(p.command+0x118,0x218+uniforms*16)
+  ||!trace.write_range(p.command+0x10330+p.depth*0x10218,3*0x10218))return trace.reject();
  const auto bytes=0x218+uniforms*16;auto* live_state=reinterpret_cast<void*>(p.command+0x118);
  if(repeated&&slot.live_receipt.load(std::memory_order_acquire)==receipt&&slot.state_size==bytes&&!std::memcmp(slot.native_state.data(),live_state,bytes)
   &&!std::memcmp(&slot.world_view,&world,sizeof(world))&&!std::memcmp(&slot.weapon_view,&presentation,sizeof(presentation))
@@ -438,25 +509,25 @@ bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,st
  }
  // A prior pair already belongs to this native frame. An incompatible
  // second pass must retain native forwarding and cannot append another pair.
- if(repeated)return false;
- Gpu g;if(!gpu(p,body,slot.subset,g))return false;
+ if(repeated)return trace.reject();
+ Gpu g;if(!gpu(p,body,slot.subset,g,trace))return trace.reject();
  auto set=[&](const Matrix& v,Address start,Address end){
   set_cursor(p.command,start,end);api.view(p.command,&v,&cam.projection,&cam.rect,cam.distance);set_cursor(p.command,prior[0],prior[1]);
   Address planes=0,matrices=0;
-  return memory.get(p.command,0x1a20,planes)&&planes==start&&memory.get(p.command,0x19f0,matrices)&&matrices==start+g.light_bytes;
+  return trace.check(trace.get(p.command,0x1a20,planes)&&planes==start&&trace.get(p.command,0x19f0,matrices)&&matrices==start+g.light_bytes);
  };
  std::memcpy(slot.native_state.data(),live_state,bytes);
  api.push(p.command,1);
  const bool world_ready=set(world,g.world_begin,g.set_begin);
  if(world_ready)std::memcpy(slot.world_state.data(),live_state,bytes);
- api.pop(p.command,1);if(!world_ready)return false;
+ api.pop(p.command,1);if(!world_ready)return trace.reject();
  api.push(p.command,1);
  const bool weapon_ready=set(presentation,g.set_begin,g.set_end);
  const bool committed=weapon_ready&&displayed[p.frame.player.local_player].publish({p.actor,p.camera,p.frame.player.command,p.renderer,p.scene,p.view,p.serial,
   p.frame.frame,p.frame.generation,receipt,world,cam.projection,sample.sources});
  if(committed){submit(body,p.command,g.model,body_bounds);submit(gun,p.command,gun.rmodel,gun_bounds);}
  api.pop(p.command,1);
- if(!committed)return false;
+ if(!committed)return trace.reject();
  // Commit only after both camera payloads and the owned meshes exist. The
  // ordinary native scene and its child clones inherit the full world state,
  // including D05E00's new frustum planes and occlusion selector. D01CE0
@@ -465,9 +536,40 @@ bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,st
  slot.matrices=g.world_begin+g.light_bytes;slot.lights=g.world_begin;slot.sources=sample.sources;
  return true;
 }
+// A large decision record is constructed only in this leased call path.
+// Recheck the request after native work so an expired or renewed lease
+// cannot receive a decision from the preceding capture.
+__attribute__((noinline)) void publish_probe(const fps_probe::Detail& d,unsigned request,const ControlFrame& frame,
+ Address actor,Address cam,Address command,Address item,Address weapon,unsigned view,unsigned serial,re5::CameraProbeReason reason,const re5::CameraPose* native=nullptr){
+ if(!runtime_probe_recorder.active()||request!=__atomic_load_n(&runtime_probe.applied_sequence,__ATOMIC_ACQUIRE))return;
+ re5::CameraProbeDecision value{};value.stage=unsigned(re5::CameraProbeStage::ViewmodelRender);value.reason=unsigned(reason);
+ value.actor=actor;value.camera=cam;value.command=frame.player.command;value.tick=svcGetSystemTick();
+ unsigned player=2;
+ if(frame.valid&&frame.player.actor==actor&&frame.player.local_player<2){
+  player=frame.player.local_player;value.available=re5::CameraHasFrame;value.input_frame=frame.frame;value.input_tick=frame.tick;
+  value.generation=frame.generation;value.look_epoch=frame.look_epoch;value.look_release=frame.look_release;value.action=frame.action;
+  value.flags=re5::CameraFrameValid|(frame.heading_valid?re5::CameraHeadingValid:0u)|(frame.scope?re5::CameraScope:0u)
+   |(frame.settings.first_person?re5::CameraFirstPerson:0u)|(frame.settings.free_camera&&frame.settings.unified_controls?re5::CameraModern:0u);
+ }
+ if(native){value.native=*native;value.available|=re5::CameraHasNativeEyeTarget|re5::CameraHasNativeUp;}
+ if(d.has_result){value.result=d.result;value.available|=re5::CameraHasResultEyeTarget|re5::CameraHasResultUp;}
+ std::memcpy(value.world.data(),&d.anchor_reason,sizeof(d.anchor_reason));
+ value.reserved={d.failure_file,d.failure_line,d.read_file,d.read_line,d.operation};
+ auto* bytes=reinterpret_cast<std::uint8_t*>(value.expected_world.data());const std::uint64_t size=d.size;
+ std::memcpy(bytes,&d.address,8);std::memcpy(bytes+8,&size,8);std::memcpy(bytes+16,d.raw.data(),d.raw.size());
+ std::memcpy(bytes+32,&command,8);std::memcpy(bytes+40,&item,8);std::memcpy(bytes+48,&weapon,8);
+ std::memcpy(bytes+56,&view,4);std::memcpy(bytes+60,&serial,4);
+ camera_probe_recorder.decision(true,request,player,value);
+}
+__attribute__((noinline)) void monitored_sample(const ControlFrame& f,Address camera,const re5::CameraPose& native,std::uint64_t now){
+ const auto request=__atomic_load_n(&runtime_probe.applied_sequence,__ATOMIC_ACQUIRE);fps_probe::Detail d;
+ const bool accepted=sample_camera(f,camera,native,now,fps_probe::Core(&d));
+ publish_probe(d,request,f,f.player.actor,camera,0,d.item,d.weapon,UINT32_MAX,0,accepted?re5::CameraProbeReason::ViewmodelSampleAccepted:re5::CameraProbeReason::ViewmodelSampleRejected,&native);
+}
 }
 void viewmodel_camera(const ControlFrame& f,std::uintptr_t camera,const re5::CameraPose& native,std::uint64_t now){
- if(first_person_verified)fps::sample_camera(f,camera,native,now);
+ if(!first_person_verified)return;
+ if(runtime_probe_recorder.active())fps::monitored_sample(f,camera,native,now);else fps::sample_camera(f,camera,native,now);
 }
 // FX and ordinary unit draws share the same joined main-pass receipt. Copy
 // its accepted transforms while the reader lease protects the slot.
@@ -502,24 +604,24 @@ DisplayProjection viewmodel_projection(const ControlFrame& f,std::uintptr_t came
 }
 
 namespace fps {
-HOOK_DEFINE_INLINE(Re5FpsBegin){static void Callback(exl::hook::InlineFloatCtx* ctx){
- const auto raw_view=re4::saved_x(ctx,23);if(raw_view>=2)return;
- const auto id=thread_id();if(!id)return;
+bool begin(exl::hook::InlineFloatCtx* ctx,Pass& p, fps_probe::Core trace={}){
+ const auto raw_view=re4::saved_x(ctx,23);p.view=unsigned(raw_view);if(raw_view>=2)return trace.reject();
+ const auto id=thread_id();if(!id)return trace.reject();
  auto& slot=slots[raw_view];std::uint64_t empty=0;
  if(!slot.thread.compare_exchange_strong(empty,id,std::memory_order_acq_rel)){
   if(empty==id){++slot.nested;slot.readers.fetch_and(~Slot::published,std::memory_order_acq_rel);}
-  return;
+  return trace.reject();
  }
- const auto manager=re4::saved_x(ctx,22),command=re4::saved_x(ctx,21);
- Pass p;CameraSample sample;
+ const auto manager=re4::saved_x(ctx,22),command=re4::saved_x(ctx,21);p.command=command;
+ CameraSample sample;
  Address native_manager=0;std::uint64_t tag=0;
  if(re4::saved_x(ctx,24)!=manager+raw_view*0x200||re4::saved_x(ctx,25)!=manager+raw_view*0x200+0x40
-  ||!memory.get(main_base,0x26a8550,native_manager)||native_manager!=manager
-  ||!memory.get(command,0x210,tag)||(tag>>48)!=1||((tag>>32)&255)!=raw_view){slot.thread.store(0,std::memory_order_release);return;}
+  ||!trace.get(main_base,0x26a8550,native_manager)||native_manager!=manager
+  ||!trace.get(command,0x210,tag)||(tag>>48)!=1||((tag>>32)&255)!=raw_view){slot.thread.store(0,std::memory_order_release);return trace.reject();}
  world_displayed[raw_view].store(false,std::memory_order_release);
- if(slot.readers.load(std::memory_order_acquire)){slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return;}
- if(!identify(command,manager,unsigned(raw_view),p)||!awaiting(p,sample)||!route(slot,re4::saved_x(ctx,0))){
-  slot.transition.reset();slot.retired=true;slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return;
+ if(slot.readers.load(std::memory_order_acquire)){slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return trace.reject();}
+ if(!identify(command,manager,unsigned(raw_view),p,trace)||!awaiting(p,sample,trace)||!route(slot,re4::saved_x(ctx,0),trace)){
+  slot.transition.reset();slot.retired=true;slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return trace.reject();
  }
  // Retain the last successful pair through a same-frame handoff. Native GPU
  // packets from the earlier dispatch are immutable and have already captured
@@ -527,13 +629,34 @@ HOOK_DEFINE_INLINE(Re5FpsBegin){static void Callback(exl::hook::InlineFloatCtx* 
  const bool repeated=slot.drawn&&slot.pass.renderer==p.renderer&&slot.pass.serial==p.serial&&slot.pass.manager==p.manager&&slot.pass.scene==p.scene;
  const auto receipt=repeated?slot.last_receipt:slot.last_receipt+1;
  const bool compatible=!repeated||(!slot.retired&&slot.live_receipt.load(std::memory_order_acquire)==receipt&&same(slot.pass,p)&&slot.sources==sample.sources);
- if(!receipt||!compatible||!render(slot,p,sample,repeated,receipt)){
-  slot.transition.reset();slot.retired=true;slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return;
+ if(!receipt||!compatible||!render(slot,p,sample,repeated,receipt,trace)){
+  slot.transition.reset();slot.retired=true;slot.live_receipt.store(0,std::memory_order_release);slot.thread.store(0,std::memory_order_release);return trace.reject();
  }
  slot.drawn=true;slot.retired=false;slot.active=true;slot.pass=p;slot.nested=0;
  if(!repeated){slot.last_receipt=receipt;slot.live_receipt.store(receipt,std::memory_order_release);}
  world_displayed[raw_view].store(true,std::memory_order_release);
  slot.readers.fetch_or(Slot::published,std::memory_order_release);
+ return true;
+}
+__attribute__((noinline)) void monitored_begin(exl::hook::InlineFloatCtx* ctx){
+ const auto request=__atomic_load_n(&runtime_probe.applied_sequence,__ATOMIC_ACQUIRE);fps_probe::Detail d;Pass p;
+ const bool rendered=begin(ctx,p,fps_probe::Core(&d));
+ // Most callbacks already observed the effective player settings in identify.
+ // A failure before that point can consult the local controls snapshot without
+ // reading native scene state or assigning an unknown owner to a player.
+ if(d.requested_players<0){
+  re5::Settings settings;if(!runtime_settings(settings))return;
+  d.requested_players=int(fps_probe::requested_players(settings));
+ }
+ if(!d.requested_players)return;
+ if(p.frame.valid&&p.frame.player.actor==p.actor&&p.frame.player.local_player<2
+  &&(!p.frame.settings.first_person||!(unsigned(d.requested_players)&(1u<<p.frame.player.local_player))))return;
+ publish_probe(d,request,p.frame,p.actor,p.camera,p.command,p.item,p.weapon,p.view,p.serial,
+  rendered?re5::CameraProbeReason::ViewmodelRendered:re5::CameraProbeReason::ViewmodelRenderRejected);
+}
+HOOK_DEFINE_INLINE(Re5FpsBegin){static void Callback(exl::hook::InlineFloatCtx* ctx){
+ if(runtime_probe_recorder.active()){monitored_begin(ctx);return;}
+ Pass p;begin(ctx,p);
 }};
 HOOK_DEFINE_TRAMPOLINE(Re5FpsWorld){static void Callback(void* model,void* command){
  const auto cmd=reinterpret_cast<Address>(command),unit=reinterpret_cast<Address>(model);

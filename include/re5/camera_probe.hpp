@@ -8,18 +8,18 @@
 namespace re5 {
 constexpr char kCameraProbeMarker[16]="RE5CTL_CAM1";
 constexpr std::uint32_t kCameraProbeAbi=1,kCameraProbeOffset=688,kCameraProbeReasonCount=32;
-enum class CameraProbeStage : std::uint32_t {Component=1,PostDesired=2};
+enum class CameraProbeStage : std::uint32_t {Component=1,PostDesired=2,ViewmodelRender=3};
 enum class CameraProbeReason : std::uint32_t {
  None,NoActor,NoFreshFrame,FirstPerson,LegacyFree,NotMode,BadDistance,BadOwner,NativeRead,SourceInvalid,
  AnchorBusy,ReleaseMismatch,HeadingMissing,ActorBlocked,BodyIdentity,EpochMismatch,WorldRead,WorldChanged,
  WorldNotCommitted,HeadRead,AnchorHeight,MathRejected,SamePose,NotWritable,Applied,PostDesired,
- PostDesiredRead,CameraBusy,Reserved28,Reserved29,Reserved30,Reserved31
+ PostDesiredRead,CameraBusy,ViewmodelSampleRejected,ViewmodelSampleAccepted,ViewmodelRenderRejected,ViewmodelRendered
 };
 constexpr const char* kCameraProbeReasonNames[kCameraProbeReasonCount]={
  "none","no_actor","no_fresh_frame","first_person","legacy_free","not_mode","bad_distance","bad_owner","native_read","source_invalid",
  "anchor_busy","release_mismatch","heading_missing","actor_blocked","body_identity","epoch_mismatch","world_read","world_changed",
  "world_not_committed","head_read","anchor_height","math_rejected","same_pose","not_writable","applied","post_desired",
- "post_desired_read","camera_busy","reserved28","reserved29","reserved30","reserved31"};
+ "post_desired_read","camera_busy","viewmodel_sample_rejected","viewmodel_sample_accepted","viewmodel_render_rejected","viewmodel_rendered"};
 enum CameraProbeFlags : std::uint32_t {
  CameraFrameValid=1u,CameraHeadingValid=2u,CameraBodyActive=4u,CameraBodyAnchor=8u,CameraArmValid=16u,
  CameraScope=32u,CameraModern=64u,CameraFirstPerson=128u,CameraInputAnchored=256u
@@ -115,8 +115,44 @@ public:
   else{
    auto& slot=probe_.players[player];const auto reason=value.reason;
    if(reason<kCameraProbeReasonCount)__atomic_fetch_add(&slot.reasons[reason],std::uint64_t(1),__ATOMIC_RELAXED);
-   if(value.stage==std::uint32_t(CameraProbeStage::PostDesired))copy(slot.last_post_desired,value);
-   else{copy(slot.last_component,value);if(reason==std::uint32_t(CameraProbeReason::Applied))copy(slot.last_success,value);else copy(slot.last_failure,value);}
+   const auto viewmodel=std::uint32_t(CameraProbeStage::ViewmodelRender);
+   const auto render_rejected=std::uint32_t(CameraProbeReason::ViewmodelRenderRejected);
+   const auto sample_rejected=std::uint32_t(CameraProbeReason::ViewmodelSampleRejected);
+   const bool sample=value.stage==viewmodel&&(reason==sample_rejected
+      ||reason==std::uint32_t(CameraProbeReason::ViewmodelSampleAccepted));
+   if(sample){
+    // The rig source failure and the later dependent scene failure are
+    // separate evidence. Keep the sample even if awaiting() then fails.
+    copy(slot.last_post_desired,value);
+    const bool render_pinned=slot.last_failure.request_sequence==request&&slot.last_failure.stage==viewmodel
+       &&slot.last_failure.reason==render_rejected;
+    if(reason==sample_rejected&&!render_pinned)copy(slot.last_failure,value);
+   }else if(value.stage==std::uint32_t(CameraProbeStage::PostDesired)){
+    const bool retained_sample=slot.last_post_desired.request_sequence==request
+       &&slot.last_post_desired.stage==viewmodel&&slot.last_post_desired.actor==value.actor
+       &&slot.last_post_desired.input_frame==value.input_frame&&slot.last_post_desired.generation==value.generation
+       &&slot.last_post_desired.command==value.command&&slot.last_post_desired.camera==value.camera
+       &&value.reason==std::uint32_t(CameraProbeReason::PostDesired)
+       &&(slot.last_post_desired.reason==sample_rejected
+         ||slot.last_post_desired.reason==std::uint32_t(CameraProbeReason::ViewmodelSampleAccepted));
+    if(!(value.flags&CameraFirstPerson)||!retained_sample)copy(slot.last_post_desired,value);
+   }else{
+    copy(slot.last_component,value);
+    if(reason==std::uint32_t(CameraProbeReason::Applied)
+      ||(value.stage==viewmodel&&reason==std::uint32_t(CameraProbeReason::ViewmodelRendered)))copy(slot.last_success,value);
+    else{
+     // Retain the deepest opt-in failure until a newer failure or lease.
+     // Ordinary component visits and successful sampling are not evidence
+     // that the separate renderer succeeded. Histograms/latest still update.
+     const bool retained=slot.last_failure.request_sequence==request&&slot.last_failure.stage==viewmodel;
+     const bool render_pinned=retained&&slot.last_failure.reason==render_rejected;
+     const bool sample_pinned=retained&&slot.last_failure.reason==sample_rejected;
+     const bool new_render=value.stage==viewmodel&&reason==render_rejected;
+     const bool new_sample=value.stage==viewmodel&&reason==sample_rejected;
+     const bool accepted_sample=value.stage==viewmodel&&reason==std::uint32_t(CameraProbeReason::ViewmodelSampleAccepted);
+     if(new_render||(!render_pinned&&new_sample)||(!render_pinned&&!sample_pinned&&!accepted_sample))copy(slot.last_failure,value);
+    }
+   }
   }
   __atomic_store_n(&probe_.calls,value.call,__ATOMIC_RELAXED);end();return true;
  }

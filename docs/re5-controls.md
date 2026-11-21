@@ -1,4 +1,4 @@
-# Resident Evil 5 controls — 0.28.33 candidate
+# Resident Evil 5 controls — 0.28.34 diagnostic candidate
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
@@ -7,7 +7,20 @@ are available. [Русские примечания к релизу](releases/v0
 
 ## First-person candidate
 
-The local 0.28.33 candidate adds visible native arms and the current qualified
+**Console status:** the user reports that0.28.33 in both RE4 and RE5 only
+brings the camera closer while the visible character remains unstable. The
+requested eye-level view with separate arms/weapon is not working in that
+test. Runtime admission and rendering are under investigation; host results
+do not establish successful console presentation.
+
+Version0.28.34 adds opt-in evidence for the rejected0.28.33 presentation.
+With **Monitor** enabled, the existing bounded capture records camera-sample
+and scene outcomes separately, including a rejected source location and the
+last native value already read by that check. Records remain readable after
+pausing. Monitor starts Off; no new journal or background thread is added.
+The camera/weapon defect itself remains unresolved.
+
+The0.28.33 implementation attempts visible native arms and the current qualified
 weapon through the existing **First-person view** switch. Ordinary hold and
 reload stay at the lower right, including reload while holding aim. Aiming and
 firing use a smooth centered composition with native animation. Enable the
@@ -46,7 +59,7 @@ main and translation are preserved; the installer does not replace game archives
    with **L/R**, then **Install / update mod**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check candidate version **0.28.33**.
+   update to unload any cached older copy. Check diagnostic version **0.28.34**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

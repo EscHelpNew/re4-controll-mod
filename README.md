@@ -13,9 +13,10 @@ the default language. Release filenames remain `re4-controls.*`.
 The current release is **[0.28.32](docs/releases/v0.28.32.md)** (2026-11-19),
 including changes since public 0.28.27.
 
-Development candidate **0.28.33** adds native first-person arms and weapons in
-RE4/RE5: lower-right hold and reload, with a smooth centered aiming presentation.
-First-person console acceptance is pending; see the [candidate guide](docs/re5-controls.md#first-person-candidate).
+Local **0.28.34** adds opt-in RE5 diagnostics for the first-person renderer.
+The console test of0.28.33 produced a closer camera and unstable visible
+character in both games; the requested first-person result is not working in
+that test. See the [candidate guide](docs/re5-controls.md#first-person-candidate).
 
 ## Added
 

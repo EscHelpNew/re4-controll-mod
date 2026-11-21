@@ -95,6 +95,42 @@ class CameraProbeDecoderTests(unittest.TestCase):
         self.assertEqual(decode_snapshot({'camera_probe':None,'camera_probe_status':'identity_changed'}),{'status':'identity_changed'})
         self.assertEqual(decode_snapshot({'camera_probe':{'status':'changing'}}),{'status':'changing'})
 
+    def test_viewmodel_stage_and_result_names_keep_the_same_wire(self):
+        raw=fixture()
+        at=48+2624+320+512
+        struct.pack_into('<II',raw,at+116,3,31)
+        out=decode_camera_probe(raw)
+        record=out['players'][1]['last_success']
+        self.assertEqual(record['stage_name'],'first_person_render')
+        self.assertEqual(record['reason_name'],'viewmodel_rendered')
+        self.assertEqual(record['reserved'],[101,102,103,104,105])
+        for reason,name in ((28,'viewmodel_sample_rejected'),(29,'viewmodel_sample_accepted'),(30,'viewmodel_render_rejected')):
+            struct.pack_into('<I',raw,at+120,reason)
+            self.assertEqual(decode_camera_probe(raw)['players'][1]['last_success']['reason_name'],name)
+
+    def test_viewmodel_failure_raw_read_survives_float_decoding(self):
+        raw=fixture();at=48+2624+320+512
+        struct.pack_into('<II',raw,at+116,3,28)
+        struct.pack_into('<I',raw,at+240,14)
+        struct.pack_into('<5I',raw,at+492,2,85,2,83,2)
+        payload=bytes.fromhex('4512c17f000000800102030405060708')
+        struct.pack_into('<QQ16sQQQII',raw,at+176,0x7A00001280,64,payload,0x7A00100000,0x7A00200000,0x7A00300000,1,777)
+        r=decode_camera_probe(raw)['players'][1]['last_success']
+        detail=r['viewmodel_detail']
+        self.assertEqual(detail['failure'],dict(file_id=2,file='source/re5/first_person_mesh.inc',line=85))
+        self.assertEqual(detail['camera_reason'],dict(code=14,name='body_identity'))
+        self.assertEqual(detail['observation']['operation'],'read_failed')
+        self.assertEqual(detail['observation']['address'],'0000007A00001280')
+        self.assertEqual(detail['observation']['bytes'],64)
+        self.assertEqual(detail['observation']['value_hex'],payload.hex())
+        self.assertEqual(detail['command'],'0000007A00100000')
+        self.assertEqual(detail['item'],'0000007A00200000')
+        self.assertEqual(detail['weapon'],'0000007A00300000')
+        self.assertEqual((detail['view'],detail['renderer_serial']),(1,777))
+        # Ordinary matrices with arbitrary reserved values stay ordinary.
+        struct.pack_into('<I',raw,at+116,1)
+        self.assertNotIn('viewmodel_detail',decode_camera_probe(raw)['players'][1]['last_success'])
+
     def test_unknown_reason_and_flags_preserved(self):
         raw=fixture();struct.pack_into('<I',raw,5296+120,333);struct.pack_into('<I',raw,5296+128,0x80000000)
         r=decode_camera_probe(raw)['last_unrouted']

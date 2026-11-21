@@ -148,3 +148,51 @@ acknowledged with the frozen SHA256 above. No RUN or automatic restart request
 was sent. The running app was still0.28.32 at the pre-transfer STATUS check;
 manual reopen, full module/overlay installation and actual gameplay acceptance
 are separate from verified file delivery.
+
+
+## Console rejection and diagnosis (2026-11-21)
+
+The user rejected the0.28.33 first-person presentation in both games: only a
+closer camera and an unstable visible character appeared. The original host
+and review results did not establish working console rendering. The requested
+functionality and console acceptance above remain incomplete.
+
+The saved RE5 session confirms native-verified legacy identity, applied first
+person, accepted player input and effective first-person camera flags. Its old
+probe ends before camera-sample and scene-render admission, so it does not reveal
+the first rejection. It rules out an ineffective request for that captured RE5
+frame; no corresponding RE4 runtime capture has established its failure yet.
+
+Candidate0.28.34 adds opt-in evidence at the existing RE5 rig and scene callbacks.
+It preserves first rejection location and the last native read already performed,
+without new native offsets/hooks, wire sizes, permanent logs or background threads.
+Camera-source and scene outcomes are retained separately and tagged with request,
+actor and input frame. Monitoring remains Off by default. This candidate is for
+diagnosis and does not claim to fix the reported camera/weapon defect.
+
+Shared recorder and independent raw-wire tests first reproduced missing result
+classification, missing decoder fields, overwritten causal records and stale
+cross-frame retention. Those regressions passed after the bounded fixes. An
+independent installed-callback review also reproduced ordinary third-person
+scenes publishing false first-person errors. The corrected publication filter
+uses effective settings/validated input, with CPU snapshot fallback for early
+unknown owners, and preserves the original scene execution and native queries.
+Both native profiles and local players passed the affected callbacks. Full
+verification and artifact fingerprints are recorded separately for this
+candidate; first-person hardware success is still unverified.
+
+
+The diagnostic candidate passed the full151-case host suite and all module,
+overlay and NRO builds. After the bounded review corrections, all eight
+affected native cases and nine decoder tests passed; the RE5 module and NRO
+were rebuilt from the final frozen source. Independent installed-callback
+replays on both images/players matched native query order, draw counts,
+allocator progression and rollback with Monitor on/off. Review found no
+remaining Critical or Important instrumentation defect. Coverage was not
+recalculated and this does not establish working first-person visuals.
+
+The validated0.28.34 candidate is15965571bytes, SHA256
+`f94affa3ff68d9c4b7bc419c052d92882fa0bb0e7e9353ec71a5f51ffde8e3d3`.
+Package allowlist, NACP/version/digests and public source/history/archive audit
+passed. Delivery and the new opt-in console capture remain pending. The
+published release is still0.28.32;0.28.33 files remain immutable.
