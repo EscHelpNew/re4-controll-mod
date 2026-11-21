@@ -1,4 +1,4 @@
-# Resident Evil 5 controls — 0.28.35 renderer candidate
+# Resident Evil 5 controls — 0.28.36 material candidate
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
@@ -12,6 +12,17 @@ brings the camera closer while the visible character remains unstable. The
 requested eye-level view with separate arms/weapon is not working in that
 test. Runtime admission and rendering are under investigation; host results
 do not establish successful console presentation.
+
+Version0.28.36 corrects the next captured failure: standard RE5 materials can
+have no optional effect directory and four disabled optional technique slots
+while their ordinary shader continues to draw. The0.28.35 capture passed the
+renderer check, then rejected that valid state in all 107 captured render
+rejections. Both original default player material sets confirm the authored
+null directory. The candidate preserves ordinary parameter bounds and
+qualifies optional GPU copies only for active techniques that need them.
+Install the full module and reopen the 0.28.36 overlay; new proof counts 5904 (core)
+and 10813 (full) deliberately reject older FPS modules. Console appearance
+after this correction is still unverified.
 
 Version0.28.35 corrects the exact RE5 rejection identified in the0.28.34
 capture: the live Switch renderer uses concrete table0x1AAB7C0 after its base
@@ -68,7 +79,7 @@ main and translation are preserved; the installer does not replace game archives
    with **L/R**, then **Install / update mod**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check candidate version **0.28.35**.
+   update to unload any cached older copy. Check candidate version **0.28.36**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

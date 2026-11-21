@@ -100,8 +100,12 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   put(unit,0x118,rmodel);put(unit,0x128,materials);put(unit,0x130,1u);put(unit,0x8c0,n);put(unit,0x8c8,bones);put(unit,0x8d0,rmodel+0x160);put(unit,0x155c,((n+11)/12<<24)|(local?0u:1u));
   put(rmodel,0x70,records);put(rmodel,0x78,n);put(rmodel,0x88,inverse);put(rmodel,0x90,primitives);put(rmodel,0x98,meshes);put(rmodel,0xa0,env);put(rmodel,0xac,1u);
   put(rmodel,0xd0,indices);put(rmodel,0xd8,vertex);put(materials,0,material);
-  const auto effect=storage.make(32),techniques=storage.make(16),tech=storage.make(16);
-  put(material,0x98,effect);put(effect,0x18,techniques);put(techniques,8,tech);put(material,0xa0,storage.make(32));
+  // The authored standard materials on the default player meshes have ordinary
+  // shader parameters and four disabled optional technique slots.
+  for(unsigned i=0;i<4;++i)put(material,0x70+i*8,0xffffu);
+  const auto param=storage.make(24),order=storage.make(4);
+  put(material,0x140,1.f);put(material,0x50,param);put(material,0x1c,1u);put(material,0xb8,order);put(material,0xd4,1u);
+  put(param,0,(3u<<20)|1u);put(param,8,storage.make(64));
   std::memset(reinterpret_cast<void*>(rmodel+0x160),255,256);
   for(unsigned i=0;i<n;++i){put(inverse,i*64,identity());put(bones,i*0xc0+0x20,identity());put(records,i*24,std::uint8_t(i==1?5:i==2?10:0));put(records,i*24+1,std::uint8_t(i==0?255:0));}
   if(local){
@@ -132,8 +136,8 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  for(unsigned offset:{0x1a71u,0x1b4cu,0x1ab0u,0x3ad8u})put(actor,offset,std::uint8_t(0));
  put(actor,8,std::uint16_t(0x201));put(camera+0xdb0,0x130,actor);put(camera+0xdb0,0x197,std::uint8_t(0));put(camera,0x2ec1,std::uint8_t(0));put(camera,0x344,0.f);
  put(camera,0x198,camera+0xdb0);put(camera,0xda0,camera+0xdb0);put(camera,0x130,actor);put(manager,0x48+player*0x200,camera);put(manager,0x60+player*0x200,std::uint8_t(1));
- command=storage.make(0x61000);const auto defs=storage.make(0xc00),defa=storage.make(64),defb=storage.make(64),payload=storage.make(0x200);
- put(command,8,0x800u);put(command,0x5000,A(0x5a33));put(command,0x10,defs);put(defs,0xb78,defa);put(defs,0xb60,defb);put(defa,0x28,24u);put(defb,0x28,108u);put(command,0x19f0,payload);put(defa,0x38,storage.make(96));put(defb,0x38,storage.make(432));
+ command=storage.make(0x61000);const auto defs=storage.make(0x800*8),defa=storage.make(64),defb=storage.make(64),payload=storage.make(0x200);
+ put(command,8,0x800u);put(command,0x5000,A(0x5a33));put(command,0x10,defs);put(defs,3*8,mfx);put(defs,0xb78,defa);put(defs,0xb60,defb);put(defa,0x28,24u);put(defb,0x28,108u);put(command,0x19f0,payload);put(defa,0x38,storage.make(96));put(defb,0x38,storage.make(432));
  put(command,0x60df8,1u);const auto tag=(std::uint64_t(1)<<48)|(std::uint64_t(player)<<32);put(command,0x210,tag);
  current_rect=player?re5::Viewport{0,360,1280,720}:re5::Viewport{0,0,1280,360};put(command,0x144,current_rect);
  saved_projection={};saved_projection.m[0][0]=.5f;saved_projection.m[1][1]=2;saved_projection.m[2][2]=-1.001f;saved_projection.m[2][3]=-1;saved_projection.m[3][2]=-1;
@@ -182,17 +186,17 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  for(const auto& pair:{std::pair<A,unsigned>{camera,0x2ec1},{camera+0xdb0,0x197},{actor,0x1a71},{actor,0x1b4c},{actor,0x1ab0}}){
   put(pair.first,pair.second,std::uint8_t(1));native_handoff(1);put(pair.first,pair.second,std::uint8_t(0));}
  first_person_verified=false;native_handoff(1);first_person_verified=true;
- put(get<A>(get<A>(weapon,0x128),0),0x98,A(0));native_handoff(1);
- put(get<A>(get<A>(weapon,0x128),0),0x98,get<A>(get<A>(get<A>(actor,0x128),0),0x98));
+ const auto material_list=get<A>(weapon,0x128),instance=get<A>(material_list,0);
+ put(instance,0x70,0u);native_handoff(1);put(instance,0x70,0xffffu);
  index_limit(true);native_handoff(1);index_limit(false);
  sample(1);assert((get<Vec>(camera,0x60)==Vec{0,170,50}));
  fps::Pass pass;assert(fps::identify(command,manager,player,pass));
  fps::CameraSample accepted;assert(fps::awaiting(pass,accepted));fps::Camera optics;assert(fps::camera(command,optics));assert(fps::camera_synced(accepted,optics));
- fps_mesh::Resource local{},held{};assert(fps_mesh::resource(actor,local));assert(fps_mesh::resource(weapon,held));
+ const auto before_view=current_view;scene(true);scene(false);assert(draws==2&&sets==2&&get<A>(command,0x5000)==0x5a33&&prepares==2&&points.size()==1&&!std::memcmp(&current_view,&before_view,sizeof(M)));
+ fps_mesh::Resource local{},held{};assert(fps_mesh::resource(actor,local,command));assert(fps_mesh::resource(weapon,held,command));
  fps_mesh::Subset checked{};assert(fps_mesh::build(local,shaders,checked));fps::Bore reference;A desc=0;assert(fps::descriptor(held.table,desc));
  unsigned joint=255;M joint_bind{};assert(fps::bind(held,100,joint_bind,joint));assert(fps::bind(local,8,joint_bind,joint));
  assert(fps::affine(get<M>(pass.weapon,0x90)));assert(fps::affine(get<M>(pass.actor,0xd0)));assert(fps::bore(pass,local,held,reference));
- const auto before_view=current_view;scene(true);scene(false);assert(draws==2&&sets==2&&get<A>(command,0x5000)==0x5a33&&prepares==2&&points.size()==1&&!std::memcmp(&current_view,&before_view,sizeof(M)));
  assert(std::fabs(points.back().x-1024)<.02f&&std::fabs(points.back().y-(current_rect.top+306))<.02f);
  const auto native_reads=sets;scene(true);assert(draws==2&&sets==native_reads&&get<A>(command,0x19f0)!=payload);scene(false);
  // The base constructor's transient table shares the scene virtual. Only the
@@ -201,6 +205,69 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   put(core,0,wrong_table);native_handoff(1);
  }
  put(core,0,main_base+0x1aab7c0);
+ auto material_draw=[&](){
+  const auto before=draws;sample(1);scene(true);assert(draws==before+2&&get<A>(command,0x19f0)!=payload);scene(false);
+ };
+ // A complete, unused second material is legal. Preparation visits both.
+ put(weapon,0x130,2u);put(gun_model,0xac,2u);put(material_list,8,get<A>(get<A>(actor,0x128),0));material_draw();
+ put(weapon,0x130,1u);put(gun_model,0xac,1u);put(material_list,8,A(0));
+ const auto effect=storage.make(32),directory=storage.make(24),tech=storage.make(16);
+ put(effect,0x18,directory);put(directory,0,1u);put(directory,8,tech);put(directory,16,tech);
+ put(instance,0x98,effect);put(instance,0x70,0u);put(tech,4,2u);
+ material_draw(); // An enabled, zero-uniform technique has no bindings object.
+ put(instance,0x70,1u);native_handoff(1);put(instance,0x70,0u); // slot outside authored count
+ const auto ids=storage.make(4),bindings=storage.make(32),gpu=storage.make(64),dest=storage.make(8);
+ put(tech,4,(1u<<18)|2u);put(tech,8,ids);put(ids,0,3u);
+ native_handoff(1); // A technique referring to a shader needs its bindings wrapper.
+ put(instance,0xa0,bindings);material_draw(); // Native skips a null GPU object.
+ put(bindings,0x18,gpu);put(gpu,0x14,std::uint16_t(1));put(gpu,0x18,ids);
+ for(unsigned i=0;i<3;++i)put(gpu,0x20+i*8,dest);
+ native_handoff(1); // Missing destination for a matched nonempty uniform.
+ put(dest,0,storage.make(64));material_draw();
+ // The native constant lookup uses the middle equal key for three records
+ // and the first equal key for two. Observe the source range actually checked.
+ const auto previous_records=get<A>(instance,0x50),previous_order=get<A>(instance,0xb8);
+ const auto duplicates=storage.make(3*24),duplicate_order=storage.make(3*4);
+ static std::array<A,3> duplicate_sources{};static std::array<unsigned,3> observed_sources{};
+ for(unsigned i=0;i<3;++i){
+  duplicate_sources[i]=storage.make(64);put(duplicates,i*24,(3u<<20)|1u);
+  put(duplicates,i*24+8,duplicate_sources[i]);put(duplicate_order,i*4,i);
+ }
+ put(instance,0x50,duplicates);put(instance,0xb8,duplicate_order);put(instance,0x1c,3u);
+ const auto source_observer=camera_test::query_observer;
+ camera_test::query_observer=[](A address,Result&){for(unsigned i=0;i<3;++i)if(address==duplicate_sources[i])++observed_sources[i];};
+ put(instance,0xd4,3u);observed_sources={};material_draw();assert(observed_sources[1]>observed_sources[0]&&observed_sources[0]==observed_sources[2]);
+ put(instance,0xd4,2u);observed_sources={};material_draw();assert(observed_sources[0]>observed_sources[1]&&observed_sources[1]==observed_sources[2]);
+ camera_test::query_observer=source_observer;
+ put(instance,0x1c,1u);put(instance,0xd4,1u);put(instance,0xb8,previous_order);put(instance,0x50,previous_records);
+ const A source=get<A>(previous_records,8);put(previous_records,8,A(0));native_handoff(1);put(previous_records,8,source);
+ put(instance,0x70,0xffffu);put(instance,0x98,A(0));put(instance,0xa0,A(0));
+ // F7E470 visits the entire ordinary table independently of the optional
+ // selectors and the +B8 constant index. The draw copies raw source+8.
+ put(instance,0xd4,0u);put(previous_records,8,A(0));native_handoff(1);
+ const auto ordinary_shader=storage.make(64),ordinary_source=storage.make(64);
+ put(ordinary_shader,0x28,12u);put(defs,3*8,ordinary_shader);
+ // Give the synthetic memory query an explicit boundary inside this live
+ // allocation. Older fixture registrations can overlap reused heap addresses.
+ auto& maps=game_test::memory_maps;
+ maps.insert(maps.begin(),{{ordinary_source,48,1},{ordinary_source+48,16,0}});
+ put(previous_records,8,ordinary_source+1);native_handoff(1);
+ put(previous_records,8,ordinary_source);material_draw();
+ maps.erase(maps.begin(),maps.begin()+2);
+ put(ordinary_shader,0x28,0u);put(previous_records,8,A(0));material_draw();
+ put(defs,3*8,A(0));native_handoff(1);put(defs,3*8,ordinary_shader);
+ put(previous_records,0,(0x800u<<20)|1u);native_handoff(1);
+ // CBMaterial also copies for a nonconstant record. An unrelated texture
+ // binding can carry a null value without becoming a CPU memcpy source.
+ put(previous_records,0,(0x385u<<20)|3u);material_draw();
+ put(previous_records,0,(0x216u<<20)|3u);put(defs,0x216*8,ordinary_shader);
+ put(ordinary_shader,0x28,12u);native_handoff(1);
+ put(previous_records,8,ordinary_source);material_draw();
+ put(ordinary_shader,0x28,0u);put(previous_records,8,A(0));material_draw();
+ put(instance,0x140,.5f);native_handoff(1);put(instance,0x140,1.f);
+ put(previous_records,0,(0x385u<<20)|1u);native_handoff(1);
+ put(previous_records,0,(3u<<20)|1u);put(previous_records,8,source);put(instance,0xd4,1u);put(defs,3*8,mfx);
+ const auto sorted=get<A>(instance,0xb8);put(sorted,0,1u);native_handoff(1);put(sorted,0,0u);
  sample(0x1c);for(unsigned i=0;i<13;++i){sample(0x1c);scene(true);scene(false);}
  assert(std::fabs(points.back().x-640)<.02f&&std::fabs(points.back().y-(current_rect.top+180))<.02f);
  re5::ScreenPoint projected;float endpoint[]{hit[0],hit[1],hit[2]};assert(re5::project(displayed,saved_projection,endpoint,current_rect,projected));assert(std::fabs(projected.x-(640.f+640.f*.5f*100.f/750.f))<.02f);
@@ -228,11 +295,10 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  assert(queued.size()>4&&queued.front().indices!=queued.back().indices&&queued.front().matrices!=queued.back().matrices);
  for(const auto& entry:queued){const auto kept=get<M>(entry.matrices,0x70);
   assert((get<std::array<std::uint16_t,3>>(entry.indices,0)==entry.triangle)&&!std::memcmp(&entry.camera,&kept,sizeof(kept)));}
- const auto material_list=get<A>(weapon,0x128),instance=get<A>(material_list,0),effect=get<A>(instance,0x98);
  sample(1);put(weapon,0x130,2u);scene(true);scene(false);assert(draws==good);put(weapon,0x130,1u);
  sample(1);put(weapon,0x130,2u);put(gun_model,0xac,2u);scene(true);scene(false);assert(draws==good);
  put(weapon,0x130,1u);put(gun_model,0xac,1u);
- sample(1);put(instance,0x98,A(0));scene(true);scene(false);assert(draws==good);put(instance,0x98,effect);
+ put(instance,0x70,0u);native_handoff(1);put(instance,0x70,0xffffu);
  sample(1);put(skin,0x2c8,A(0));scene(true);scene(false);assert(draws==good);put(skin,0x2c8,mapped);
  sample(1);put(skin,0x1c8,0u);scene(true);scene(false);assert(draws==good);put(skin,0x1c8,0xffffu);
  sample(1);put(command,0x60df8,3u);scene(true);scene(false);assert(draws==good);put(command,0x60df8,1u);
@@ -471,7 +537,7 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   &&failure.reserved[2]==2&&failure.reserved[3]&&failure.reserved[4]==1);
  assert(get<A>(detail,0)==instance+0xd4&&get<std::uint64_t>(detail,8)==4&&get<unsigned>(detail,16)==4097&&get<A>(detail,32)==command
   &&get<A>(detail,40)==item&&get<A>(detail,48)==weapon&&get<unsigned>(detail,56)==player);
- put(instance,0xd4,0u);sample(1);scene(true);scene(false);
+ put(instance,0xd4,1u);sample(1);scene(true);scene(false);
  const auto success=decision(probe.last_success);assert(draws==before_reject+2&&probe.reasons[31]==1&&success.stage==3&&success.reason==31
   &&success.actor==actor&&success.camera==camera&&success.input_frame==player_runtime[player].frame.frame
   &&get<unsigned>(reinterpret_cast<A>(success.expected_world.data()),56)==player);

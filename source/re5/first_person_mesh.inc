@@ -34,55 +34,130 @@ bool mapped_palette(std::uintptr_t unit,unsigned bones, fps_probe::Mesh trace={}
  return trace.check(current<=UINTPTR_MAX-offset&&trace.range(current+offset,extent)&&trace.write_range(current+offset,bones*48)
   &&(!previous||chunks>6||(previous<=UINTPTR_MAX-offset&&trace.range(previous+offset,extent))));
 }
-// F76C90 refreshes each enabled technique before the native draw. Validate
-// the exact source and frame-local destination for every matched uniform.
-bool material_ready(std::uintptr_t material,unsigned serial, fps_probe::Mesh trace={}){
+// F7E470 binds every authored record to the current command. Ordinary
+// buffers copy the exact +8 pointer. The optional refresh uses its own
+// masked pointer and can select a different member of a sorted group.
+struct MaterialCommand {
+ std::uintptr_t definitions=0;unsigned count=0;
+ bool read(std::uintptr_t command,fps_probe::Mesh trace){
+  return trace.check(trace.get(command,8,count)&&count&&count<=4096&&trace.get(command,0x10,definitions)
+   &&trace.range(definitions,std::size_t(count)*8));
+ }
+ bool ordinary(std::uintptr_t material,std::uintptr_t records,unsigned total,fps_probe::Mesh trace)const{
+  for(unsigned j=0;j<total;++j){
+   const auto entry=records+j*24;
+   const auto key=trace.raw<unsigned>(reinterpret_cast<const void*>(entry));
+   const unsigned id=key>>20,kind=key&15;
+   if(id>=count)return trace.reject();
+   if(kind!=1&&id!=0x216)continue;
+   // tEnvMap can substitute a native texture resource. Its authored kind
+   // cannot be admitted as a CPU constant-buffer copy.
+   if(id==0x385)return trace.reject();
+   std::uintptr_t def=0;std::uint16_t words=0;
+   if(!trace.get(definitions,id*8,def)||!trace.get(def,0x28,words))return trace.reject();
+   if(id==0x216&&words<4){
+    float alpha=0;
+    if(!trace.get(material,0x140,alpha)||alpha!=1.f)return trace.reject();
+   }
+   if(words){
+    const auto source=trace.raw<std::uintptr_t>(reinterpret_cast<const void*>(entry+8));
+    if(!trace.range(source,unsigned(words)*4))return trace.reject();
+   }
+  }
+  return true;
+ }
+};
+// F75560 builds all 24-byte ordinary parameter records, then groups their
+// indices by type. The constant-buffer group is +B8/+D4. Its indices refer
+// to the full record count in the low nine bits of material+1C.
+struct MaterialParameters {
+ std::uintptr_t records=0,order=0;
+ unsigned count=0;
+ std::uintptr_t record(unsigned position,fps_probe::Mesh trace)const{
+  const auto index=trace.raw<unsigned>(reinterpret_cast<const void*>(order+position*4));
+  return records+index*24;
+ }
+ unsigned id(std::uintptr_t entry,fps_probe::Mesh trace)const{
+  return trace.raw<unsigned>(reinterpret_cast<const void*>(entry))>>20;
+ }
+ bool read(std::uintptr_t material,const MaterialCommand& command,fps_probe::Mesh trace){
+  unsigned packed=0;
+  if(!trace.get(material,0x1c,packed)||!trace.get(material,0xd4,count)||count>(packed&511))return trace.reject();
+  const unsigned total=packed&511;
+  if(total&&(!trace.get(material,0x50,records)||!trace.range(records,total*24)))return trace.reject();
+  if(!command.ordinary(material,records,total,trace))return trace.reject();
+  if(!count)return true;
+  if(!trace.get(material,0xb8,order)||!trace.range(order,count*4))return trace.reject();
+  unsigned previous=0;
+  for(unsigned j=0;j<count;++j){
+   const auto index=trace.raw<unsigned>(reinterpret_cast<const void*>(order+j*4));
+   if(index>=total)return trace.reject();
+   const auto key=trace.raw<unsigned>(reinterpret_cast<const void*>(records+index*24));
+   if((key&15)!=1||(count>2&&j&&(key>>20)<previous))return trace.reject();
+   previous=key>>20;
+  }
+  return true;
+ }
+ std::uintptr_t source(unsigned target,fps_probe::Mesh trace)const{
+  // Native uses first match for one/two entries and inclusive binary search
+  // for larger groups. Equal shader IDs can address different source records.
+  int lo=0,hi=int(count)-1;
+  while(lo<=hi){
+   const int position=count>2?(lo+hi)/2:lo;
+   const auto entry=record(unsigned(position),trace);
+   const auto key=id(entry,trace);
+   if(key==target)return trace.raw<std::uintptr_t>(reinterpret_cast<const void*>(entry+8))&~std::uintptr_t(15);
+   if(count>2&&key>target)hi=position-1;else lo=position+1;
+  }
+  return 0;
+ }
+};
+// Every live material participates in native model preparation. The authored
+// standard shader still draws when all four optional effect slots are disabled.
+bool material_ready(std::uintptr_t material,unsigned serial,const MaterialCommand& command,fps_probe::Mesh trace={}){
  using A=std::uintptr_t;
- A effect=0,directory=0,bindings=0,gpu=0,parameters=0,order=0,manager=0,shader_table=0;
- unsigned parameter_count=0,shader_count=0;std::uint16_t gpu_count=0;A gpu_ids=0,gpu_buffers=0;
- if(!trace.range(material,0x150)||!trace.get(material,0x98,effect)||!trace.get(effect,0x18,directory)
-  ||!trace.get(material,0xa0,bindings)||!trace.get(bindings,0x18,gpu)||!trace.get(material,0xd4,parameter_count)
-  ||parameter_count>4096||!trace.get(main_base,0x26a9af8,manager)||!trace.get(manager,0x38,shader_table)
+ MaterialParameters parameters;
+ if(!trace.range(material,0x150)||!parameters.read(material,command,trace))return trace.reject();
+ struct Technique {A list=0;unsigned count=0;};
+ std::array<Technique,4> active{};unsigned active_count=0;
+ A effect=0,directory=0;unsigned directory_count=0;
+ for(unsigned pass=0;pass<4;++pass){
+  unsigned slot=0;if(!trace.get(material,0x70+pass*8,slot))return trace.reject();
+  if(slot&0x8000)continue;
+  if(!directory&&(!trace.get(material,0x98,effect)||!trace.get(effect,0x18,directory)
+   ||!trace.get(directory,0,directory_count)))return trace.reject();
+  const unsigned index=slot&0xffff;
+  A technique=0;unsigned header=0;
+  if(index>=directory_count||!trace.get(directory,8+index*8,technique)||!trace.get(technique,4,header))return trace.reject();
+  const unsigned count=header>>18;if(!count)continue;
+  A list=0;if(count>4096||!trace.get(technique,8,list)||!trace.range(list,count*4))return trace.reject();
+  active[active_count++]={list,count};
+ }
+ if(!active_count)return true;
+ A bindings=0,gpu=0,manager=0,shader_table=0,gpu_ids=0,gpu_buffers=0;
+ unsigned shader_count=0;std::uint16_t gpu_count=0;
+ if(!trace.get(material,0xa0,bindings)||!trace.get(bindings,0x18,gpu)
+  ||!trace.get(main_base,0x26a9af8,manager)||!trace.get(manager,0x38,shader_table)
   ||!trace.get(manager,0x58,shader_count)||shader_count>4096)return trace.reject();
- if(parameter_count&&(!trace.get(material,0xb8,order)||!trace.range(order,parameter_count*4)
-  ||!trace.get(material,0x50,parameters)))return trace.reject();
  if(gpu&&(!trace.write_range(bindings+8,4)||!trace.write_range(gpu+8,4)||!trace.get(gpu,0x14,gpu_count)
   ||gpu_count>4096||(gpu_count&&(!trace.get(gpu,0x18,gpu_ids)||!trace.range(gpu_ids,gpu_count*4)
   ||!trace.get(gpu,0x20+(serial%3)*8,gpu_buffers)||!trace.range(gpu_buffers,gpu_count*8)))))return trace.reject();
- unsigned last=0;
- for(unsigned j=0;j<parameter_count;++j){
-  const unsigned index=trace.raw<unsigned>(reinterpret_cast<void*>(order+j*4));unsigned key=0;A src=0;
-  if(index>=4096||!trace.get(parameters,index*24,key)||!trace.get(parameters,index*24+8,src))return trace.reject();
-  key>>=20;if(parameter_count>2&&j&&key<=last)return trace.reject();last=key;
- }
- for(unsigned pass=0;pass<4;++pass){
-  std::uint16_t slot=0;A technique=0,list=0;unsigned header=0;
-  if(!trace.get(material,0x70+pass*8,slot))return trace.reject();
-  if(slot&0x8000)continue;
-  if(!trace.get(directory,8+slot*8,technique)||!trace.get(technique,4,header))return trace.reject();
-  const unsigned count=header>>18;if(!count)continue;
-  if(count>4096)return trace.reject();
-  if(!trace.get(technique,8,list)||!trace.range(list,count*4))return trace.reject();
-  for(unsigned j=0;j<count;++j){
-   const unsigned id=trace.raw<unsigned>(reinterpret_cast<void*>(list+j*4))&4095;A shader=0;std::uint16_t words=0;
+ for(unsigned n=0;n<active_count;++n){
+  for(unsigned j=0;j<active[n].count;++j){
+   const auto id=trace.raw<unsigned>(reinterpret_cast<const void*>(active[n].list+j*4))&4095;
+   A shader=0;std::uint16_t words=0;
    if(id>=shader_count||!trace.get(shader_table,id*8,shader)||!trace.get(shader,0x28,words))return trace.reject();
    for(unsigned k=0;k<gpu_count;++k){
-    if((trace.raw<unsigned>(reinterpret_cast<void*>(gpu_ids+k*4))&4095)!=id)continue;
-    const A dst=trace.raw<A>(reinterpret_cast<void*>(gpu_buffers+k*8));
-    A source=0;
-    for(unsigned n=0;n<parameter_count;++n){
-     const auto index=trace.raw<unsigned>(reinterpret_cast<void*>(order+n*4));
-     const A parameter=parameters+index*24;
-     if(trace.raw<unsigned>(reinterpret_cast<void*>(parameter))>>20==id){source=trace.raw<A>(reinterpret_cast<void*>(parameter+8))&~A(15);break;}
-    }
-    if(words&&(!trace.range(source,words*4)||!trace.write_range(dst,words*4)))return trace.reject();
-    break;
+    if((trace.raw<unsigned>(reinterpret_cast<const void*>(gpu_ids+k*4))&4095)!=id)continue;
+    const A dst=trace.raw<A>(reinterpret_cast<const void*>(gpu_buffers+k*8));
+    if(words&&(!trace.range(parameters.source(id,trace),words*4)||!trace.write_range(dst,words*4)))return trace.reject();
+    break; // F76E50 selects the first matching GPU buffer.
    }
   }
  }
  return true;
 }
-bool resource(std::uintptr_t unit,Resource& r, fps_probe::Mesh trace={}){
+bool resource(std::uintptr_t unit,Resource& r,std::uintptr_t command,fps_probe::Mesh trace={}){
  r={};r.model=unit;std::uintptr_t method=0,morph=0,vertex=0,index=0;unsigned native_bones=0,live_materials=0,serial=0;std::uintptr_t renderer=0;
  if(!trace.get(unit,0,r.table)||!trace.get(r.table,0x100,method)||method!=main_base+re5::profile::offset<0xDC1990>()
   ||!trace.get(r.table,0x108,method)||method!=main_base+re5::profile::offset<0xDC11B0>()
@@ -103,8 +178,9 @@ bool resource(std::uintptr_t unit,Resource& r, fps_probe::Mesh trace={}){
    ||!mapped_palette(unit,r.bone_count,trace))return trace.reject();
  }
  if(!trace.get(r.rmodel,0xA0,r.envelopes)||!trace.get(main_base,0x26a96a0,renderer)||!trace.get(renderer,0x67934,serial))return trace.reject();
+ MaterialCommand definitions;if(!definitions.read(command,trace))return trace.reject();
  for(unsigned i=0;i<live_materials;++i)
-  if(!material_ready(trace.raw<std::uintptr_t>(reinterpret_cast<void*>(r.materials+i*8)),serial,trace))return trace.reject();
+  if(!material_ready(trace.raw<std::uintptr_t>(reinterpret_cast<void*>(r.materials+i*8)),serial,definitions,trace))return trace.reject();
  for(unsigned i=0;i<r.primitive_count;++i){
   const auto* desc=reinterpret_cast<const std::uint8_t*>(r.primitive+i*56);
   const unsigned material=(trace.raw<unsigned>(desc+4)>>12)&4095;

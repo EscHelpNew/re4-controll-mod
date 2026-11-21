@@ -52,7 +52,16 @@ int main(){
   fps_image[0x1aab830]^=4;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[0x1aab830]^=4;
   fps_image[0x1ce82a0]^=8;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[0x1ce82a0]^=8;
   fps_image[install]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[install]^=1;
+  // Independently pinned native optional-material constructor and bounds.
+  const auto material_delta=build==Build::Legacy?0x160u:0u;
+  for(const auto& word:{std::pair<unsigned,unsigned>{0xf74c2c,0xa909fe7f},
+      {0xf750b4,0xf9400d0c},{0xf75d40,0x9240214a},{0xf7e4b0,0xf9402a88},{0xf7e76c,0x94084dd5},{0xf757ac,0x8b090149}}){
+   const auto at=word.first-material_delta;std::memcpy(fps_image.data()+at,&word.second,4);
+   assert(first_person_matches(fps_image.data(),fps_image.size(),build));
+   fps_image[at]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[at]^=1;
+  }
   assert(!verified_identity(build,2,5636,2)&&!verified_identity(build,2,10545,0));
+  assert(!verified_identity(build,2,5681,2)&&!verified_identity(build,2,10590,0));
  }
  std::puts("RE5 native identity: full Build IDs, module bounds and every protected instruction PASS");
 }

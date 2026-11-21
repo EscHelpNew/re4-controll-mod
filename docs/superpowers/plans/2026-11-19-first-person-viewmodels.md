@@ -229,3 +229,25 @@ The user asked to focus on RE5 until it works; the separate RE4 defect remains
 open.0.28.35 delivery and physical acceptance are pending. The frozen NRO is
 15966275bytes, SHA256
 `83c60c714d66dcc4c5d29b24e1fa3ae4032c75202c2392fa8205c36aa6069451`.
+
+
+### RE5 material correction, local0.28.36
+
+The user reports0.28.35 still has no proper first-person presentation. A saved
+108-snapshot capture contains107 render rejections at the material validator
+after accepted camera sampling. The prior concrete-renderer check now passes.
+The validator unconditionally dereferenced an optional effect through a null
+material+0x98 pointer. Both SHA-pinned original default player archives confirm
+all236 standard-material rows have no optional directory; native constructors
+initialize the four optional slots to0xFFFF and ordinary drawing remains active.
+
+The bounded fix retains ordinary parameter record/count/type/index checks and
+mirrors native disabled-slot, enabled-technique and uniform-copy conditions.
+Installed scene fixtures reproduce the stock-material refusal before the fix
+and pass afterward for both images and both local players. Independent native
+proof supplies223 additional instruction guards per image; core/full ABI2
+counts become5904/10813 with mandatory3145 unchanged. The wire fixture and
+version36 readers are synchronized; previous FPS counts remain rejected.
+
+Physical first-person rendering, composition and the separate RE4 defect remain
+open. Do not mark Task5 hardware acceptance complete from these software checks.

@@ -480,7 +480,7 @@ void submit(const fps_mesh::Resource& resource,Address command,Address model,con
 bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,std::uint64_t receipt, fps_probe::Core trace={}){
  fps_mesh::Resource body{},gun{};Camera cam;Address shaders=0;
  std::array<float,4> body_bounds{},gun_bounds{};
- if(!camera(p.command,cam,trace)||!camera_synced(sample,cam,trace)||!fps_mesh::resource(p.actor,body,trace)||!fps_mesh::resource(p.weapon,gun,trace)
+ if(!camera(p.command,cam,trace)||!camera_synced(sample,cam,trace)||!fps_mesh::resource(p.actor,body,p.command,trace)||!fps_mesh::resource(p.weapon,gun,p.command,trace)
   ||body.rmodel!=sample.sources.body.model||body.bones!=sample.sources.body.skeleton||gun.rmodel!=sample.sources.gun.model||gun.bones!=sample.sources.gun.skeleton||!trace.get(main_base,re5::profile::offset<0x26A9AF8>(),shaders)
   ||!trace.get(p.actor,0x4d0,body_bounds)||!trace.get(p.weapon,0x4d0,gun_bounds))return trace.reject();
  for(unsigned i=0;i<3;++i)if(!std::isfinite(body_bounds[i])||!std::isfinite(gun_bounds[i]))return trace.reject();

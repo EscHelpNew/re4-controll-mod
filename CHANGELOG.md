@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.36 (local RE5 material candidate)
+
+### Fixed
+
+- Accept native RE5 standard materials without an optional effect, preserving their ordinary shader draw. This authored state incorrectly blocked the first-person render path in the 0.28.35 console capture.
+- Validate optional shader resources only for enabled techniques that use them, while retaining bounds and source/destination checks for ordinary parameters and active uniforms.
+
+The captured failure is reproduced in installed-callback tests. First-person visuals still require console verification; the separate RE4 defect remains open. Install the complete matching module and reopen the 0.28.36 overlay.
+
 ## 0.28.35 (local RE5 renderer candidate)
 
 ### Fixed
