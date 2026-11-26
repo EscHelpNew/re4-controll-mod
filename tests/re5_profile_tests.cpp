@@ -191,6 +191,32 @@ int main(){
    assert(first_person_matches(fps_image.data(),fps_image.size(),build));
    fps_image[at]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[at]^=1;
   }
+  // Independent original-backed model path and concrete WP02 getter operands.
+  // RVA deltas differ between the model helper and the weapon getter.
+  for(const auto& word:{
+   std::array<unsigned,4>{0xd0ff20u,0xd0fdc0u,0xf9408c08u,0xf9408c08u},
+   std::array<unsigned,4>{0xd0ff24u,0xd0fdc4u,0xb4000348u,0xb4000348u},
+   std::array<unsigned,4>{0xd0ff28u,0xd0fdc8u,0xaa1f03edu,0xaa1f03edu},
+   std::array<unsigned,4>{0xd0ff38u,0xd0fdd8u,0x910031acu,0x910031acu},
+   std::array<unsigned,4>{0xd0ff3cu,0xd0fddcu,0x386c690du,0x386c690du},
+   std::array<unsigned,4>{0xd0ff40u,0xd0fde0u,0x350001adu,0x350001adu},
+   std::array<unsigned,4>{0xd0ff64u,0xd0fe04u,0x9100058cu,0x9100058cu},
+   std::array<unsigned,4>{0xd0ff6cu,0xd0fe0cu,0x386c690du,0x386c690du},
+   std::array<unsigned,4>{0xd0ff70u,0xd0fe10u,0x3400008du,0x3400008du},
+   std::array<unsigned,4>{0xd0ff74u,0xd0fe14u,0x710171bfu,0x710171bfu},
+   std::array<unsigned,4>{0xd0ff78u,0xd0fe18u,0x54ffff61u,0x54ffff61u},
+   std::array<unsigned,4>{0xd0ff84u,0xd0fe24u,0x91003100u,0x91003100u},
+   std::array<unsigned,4>{0xd0ff88u,0xd0fe28u,0xd65f03c0u,0xd65f03c0u},
+   std::array<unsigned,4>{0x827210u,0x826e90u,0xb000aa80u,0xd000aa80u},
+   std::array<unsigned,4>{0x827214u,0x826e94u,0x91126000u,0x91126000u},
+   std::array<unsigned,4>{0x827218u,0x826e98u,0xd65f03c0u,0xd65f03c0u}}){
+   const bool legacy=build==Build::Legacy;
+   const auto at=word[legacy?1:0],instruction=word[legacy?3:2];
+   std::memcpy(fps_image.data()+at,&instruction,4);
+   assert(first_person_matches(fps_image.data(),fps_image.size(),build));
+   fps_image[at]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[at]^=1;
+  }
+  assert(!verified_identity(build,2,6084,2)&&!verified_identity(build,2,10993,0));
   assert(!verified_identity(build,2,5968,2)&&!verified_identity(build,2,10877,0));
   assert(!verified_identity(build,2,5636,2)&&!verified_identity(build,2,10545,0));
   assert(!verified_identity(build,2,5681,2)&&!verified_identity(build,2,10590,0));

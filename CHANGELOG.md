@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.39 (local RE5 first-person correction candidate)
+
+### Fixed
+
+- Keep the qualified starting pistol upright and bring its visual muzzle to the center while aiming. Hold and reload retain the corner; the native shot and recoil stay intact.
+- Preserve first-person camera height and settled aiming through short control reseeds, while retaining strict fresh-input validation and native handoffs.
+
+The existing opt-in monitor reports the qualified model and aim blend in the unchanged bounded packet. Hardware confirmation of these corrections remains pending. Public release remains0.28.32; RE4 first-person work is deferred.
+
 ## 0.28.38 (local RE5 model candidate)
 
 ### Added

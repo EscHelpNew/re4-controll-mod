@@ -45,6 +45,25 @@ def envelope(raw):
     return {'camera_probe':{'status':'ok','encoding':'base64','abi':1,'bytes':5808,'data':base64.b64encode(raw).decode('ascii')}}
 
 class CameraProbeDecoderTests(unittest.TestCase):
+    def test_rendered_presentation_metadata_is_optional_and_bounded(self):
+        raw=fixture();at=48+320+512
+        struct.pack_into('<Q',raw,at,9)
+        struct.pack_into('<6I',raw,at+112,13,3,31,28,0,0)
+        struct.pack_into('<4I',raw,at+244,0x39334d56,0x100,0,3)
+        struct.pack_into('<f',raw,at+260,1.)
+        name=br'pawn\wp\wp02\model\wp0200'
+        raw[at+304:at+368]=name.ljust(64,b'\0')
+        detail=decode_camera_probe(raw)['players'][0]['last_success']['viewmodel_detail']
+        self.assertEqual(detail['presentation'],dict(item_id=256,selector=0,wp02_class=True,wp02_model=True,aim=1.,model_name=name.decode()))
+        struct.pack_into('<I',raw,at+244,0)
+        self.assertNotIn('presentation',decode_camera_probe(raw)['players'][0]['last_success']['viewmodel_detail'])
+        struct.pack_into('<I',raw,at+244,0x39334d56)
+        struct.pack_into('<I',raw,at+120,30)
+        self.assertNotIn('presentation',decode_camera_probe(raw)['players'][0]['last_success']['viewmodel_detail'])
+        struct.pack_into('<I',raw,at+120,31)
+        raw[at+304:at+368]=b'x'*64
+        self.assertEqual(decode_camera_probe(raw)['players'][0]['last_success']['viewmodel_detail']['presentation'],{'status':'invalid'})
+
     def test_independent_offsets_two_players_and_unrouted(self):
         out=decode_camera_probe(fixture())
         self.assertEqual(out['header'],dict(abi=1,size=5808,sequence=28,request_sequence=13,calls=900,unrouted_calls=8))

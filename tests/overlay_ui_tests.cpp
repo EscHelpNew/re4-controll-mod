@@ -125,16 +125,16 @@ void loaded_module_version_display(){
     settings={};DescriptionFrame version_frame;version_frame.layout(0,0,448,720);
     version_frame.setSubtitle("SD save failed");link.module_version="0.27.9";
     tsl::gfx::Renderer render;version_frame.draw(&render);
-    assert(version_frame.subtitle=="Overlay 0.28.38 / Mod 0.27.9\nSD save failed");
+    assert(version_frame.subtitle=="Overlay 0.28.39 / Mod 0.27.9\nSD save failed");
     assert(version_frame.subtitle.find("SD save failed")!=std::string::npos);
     link.module_version.clear();version_frame.draw(&render);
     assert(version_frame.subtitle.find("Mod unknown")!=std::string::npos);
     assert(version_frame.subtitle.find("0.27.9")==std::string::npos);
     settings.language=re4::Language::Russian;version_frame.draw(&render);
-    assert(version_frame.subtitle=="Оверлей 0.28.38 / Версия мода неизвестна\nSD save failed");
+    assert(version_frame.subtitle=="Оверлей 0.28.39 / Версия мода неизвестна\nSD save failed");
     for(auto language:{re4::Language::English,re4::Language::Russian}){
         settings.language=language;link.module_version="0.27.9";
-        const auto expected=language==re4::Language::Russian?"Оверлей 0.28.38 / Мод 0.27.9":"Overlay 0.28.38 / Mod 0.27.9";
+        const auto expected=language==re4::Language::Russian?"Оверлей 0.28.39 / Мод 0.27.9":"Overlay 0.28.39 / Mod 0.27.9";
         std::vector<std::unique_ptr<tsl::Gui>> pages;
         pages.emplace_back(new MainGui());
         pages.emplace_back(new GraphicsGui());
@@ -162,12 +162,12 @@ void version_discovery_without_saved_settings(){
         assert(version_connects==old_reads+1&&sends==old_sends&&saves==old_saves);
         MainGui gui;auto* frame=static_cast<tsl::elm::OverlayFrame*>(gui.createUI());frame->layout(0,0,448,720);
         tsl::gfx::Renderer rendered;frame->draw(&rendered);
-        assert(frame->subtitle.find("Overlay 0.28.38 / Mod 0.27.9")==0);
+        assert(frame->subtitle.find("Overlay 0.28.39 / Mod 0.27.9")==0);
         assert(note.find("SD")!=std::string::npos);
         link.module_version.clear();auto* connect=dynamic_cast<tsl::elm::ListItem*>(static_cast<tsl::elm::List*>(frame->content())->children[0]);assert(connect&&connect->click(HidNpadButton_A));
         assert(version_connects==old_reads+2&&sends==old_sends&&saves==old_saves);
         gui.update();frame->draw(&rendered);
-        assert(frame->subtitle.find("Overlay 0.28.38 / Mod 0.27.9")==0&&note.find("SD")!=std::string::npos);
+        assert(frame->subtitle.find("Overlay 0.28.39 / Mod 0.27.9")==0&&note.find("SD")!=std::string::npos);
         delete frame;lifecycle.exitServices();
     }
     have_saved=false;corrupt_saved=false;storage_available=true;

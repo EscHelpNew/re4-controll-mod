@@ -21,7 +21,7 @@ class ViewmodelTransition {
  ViewmodelSample sample_{};ViewmodelMode mode_=ViewmodelMode::Native;double phase_=0;bool active_=false;
 public:
  void reset(){sample_={};mode_=ViewmodelMode::Native;phase_=0;active_=false;}
- bool update(const ViewmodelInput& in,ViewmodelSample& out){
+ bool update(const ViewmodelInput& in,ViewmodelSample& out,bool keep_settled_aim=false){
   if(!in.enabled){reset();return false;}
   const bool same=active_&&sample_.key==in.key;
   // A previous submitted scene cannot revoke a newer accepted view.
@@ -35,11 +35,15 @@ public:
    if(in.mode!=ViewmodelMode::Reload||mode_==ViewmodelMode::Reload)return false;
   }
   double next=phase_;
-  if(!same||in.tick-sample_.tick>maximum_gap)next=0;
+  const bool aimed=in.mode==ViewmodelMode::Aim||in.mode==ViewmodelMode::Fire;
+  if(!same)next=0;
+  else if(in.tick-sample_.tick>maximum_gap){
+   const bool was_aimed=mode_==ViewmodelMode::Aim||mode_==ViewmodelMode::Fire;
+   next=keep_settled_aim&&aimed&&was_aimed&&phase_==1?1:0;
+  }
   else if(in.mode==ViewmodelMode::Reload)next=0;
   else{
    const double step=double(in.tick-sample_.tick)/double(transition_ticks);
-   const bool aimed=in.mode==ViewmodelMode::Aim||in.mode==ViewmodelMode::Fire;
    next=std::clamp(next+(aimed?step:-step),0.,1.);
   }
   ViewmodelSample value{in.key,in.frame,in.tick,float(next*next*(3-2*next)),true};

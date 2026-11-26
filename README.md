@@ -13,10 +13,10 @@ the default language. Release filenames remain `re4-controls.*`.
 The current release is **[0.28.32](docs/releases/v0.28.32.md)** (2026-11-19),
 including changes since public 0.28.27.
 
-Local **0.28.38** replaces the fixed RE5 model-count restriction that rejected
-Chris's first-person arms. It also shows the loaded module version in overlays
-and combines module/overlay installation. Actual first-person visuals still
-need console verification; the separate RE4 defect remains open. See the
+Local **0.28.39** targets the RE5 first-person gun roll and repeated camera/aim
+resets. The user confirmed that0.28.38 displays first person, but its pistol
+stays sideways and lateral movement judders. The new candidate still needs
+console confirmation. RE4 first-person work remains deferred. See the
 [candidate guide](docs/re5-controls.md#first-person-candidate).
 
 ## Added

@@ -120,7 +120,7 @@ def package() -> None:
                              'user confirmed right-stick aim zero/variable-speed behavior in 0.4.0',
                              'user confirmed restored game startup after hook-pool fix',
                              'diagnostic sticks/gyro on console', 'NRO changed-image reload and new PID', 'cold-launch credential'],
-                'pending': ['0.28.38 replaces the captured RE5 fixed model-count rejection with anatomy and native LOD qualification; actual first-person visuals need console verification and the separate RE4 defect remains open',
+                'pending': ['0.28.39 targets RE5 pistol roll and repeated camera/aim resets after the first-person appearance confirmed in38; hardware correction verification and RE4 first-person remain pending',
                             'first-person console alignment, close walls, native animation, frame cost and separate player/weapon/costume acceptance in RE4 and RE5',
                             'RE5 split-screen, latest main, other controllers and first-person transitions beyond the installed legacy player1 hardware check',
                             '0.27.1 overlay discovery, actual weapon archive/method qualification, height-relative camera/case framing and corrected first-name HUD placement',

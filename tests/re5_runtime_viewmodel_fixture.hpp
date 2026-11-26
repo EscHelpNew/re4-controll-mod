@@ -254,15 +254,57 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   for(unsigned i=0;i<3;++i){authored.m[3][i]=locator[i];compressed.m[i][i]=41.33935546875f;compressed.m[3][i]=offset[i];}
   put(local,5*64,authored);put(skin_bind,5*64,compressed);
   authored.m[3][0]+=19;put(live,5*0xc0+0x20,authored);
+  constexpr char wp02_name[]=R"(pawn\wp\wp02\model\wp0200)";
+  std::array<char,sizeof(wp02_name)> name{};std::memcpy(name.data(),wp02_name,sizeof(wp02_name));
+  const auto saved_name=get<decltype(name)>(gun_model,0xc);put(gun_model,0xc,name);
+  const auto prior_getter=get<A>(held.table,0x28);const auto fn=main_base+(re5::profile::selected_build==re5::profile::Build::Legacy?0x826e90u:0x827210u);
+  const auto old_code=get<std::array<unsigned,3>>(fn,0);const auto desc=main_base+0x1d78498;
+  const unsigned pages=unsigned(((desc&~A(4095))-(fn&~A(4095)))>>12);
+  put(fn,0,std::array<unsigned,3>{0x90000000u|((pages&3)<<29)|((pages>>2)<<5),0x91000000u|(unsigned(desc&4095)<<10),0xd65f03c0u});
+  put(held.table,0x28,fn);put(desc,0x20,main_base+0x1d780f0);
+
+  const Vec flash{-31.035072326660156f,-2.493062973022461f,8.803924560546875f};
+  const Vec grip_bottom{-10.288779742302928f,-3.1205248778713384f,-6.861577033996582f};
+  M flash_bind=identity();for(unsigned i=0;i<3;++i)flash_bind.m[3][i]=flash[i];
+  put(local,4*64,flash_bind);put(joints,4*24+2,std::uint8_t(255));put(joints,5*24+2,std::uint8_t(255));
+  auto project_world=[&](Vec world){
+   const float xyz[]{world[0],world[1],world[2]};re5::ScreenPoint out{};
+   assert(re5::project(queued.back().camera,saved_projection,xyz,current_rect,out));return out;
+  };
+  auto ready_world=[](Vec v){v[0]+=19;return v;};
+  auto visible_flash=ready_world(flash);auto visible_grip=ready_world(grip_bottom);
+  auto centered=[&](re5::ScreenPoint p){return std::fabs(p.x-640.f)<.03f&&std::fabs(p.y-(current_rect.top+180.f))<.03f;};
+  flash_bind.m[3][0]+=19;put(live,4*0xc0+0x20,flash_bind);
   look_direction={-1,0,0};put(main_base,0x1d0f6b0+0x94,0u);
   sample(0x1f);scene(true);scene(false);
   assert(std::fabs(points.back().x-1024.f)<.03f&&std::fabs(points.back().y-(current_rect.top+306.f))<.03f);
-  for(unsigned n=0;n<14;++n){sample(0x1c);scene(true);scene(false);}
-  assert(std::fabs(points.back().x-640.f)<.03f&&std::fabs(points.back().y-(current_rect.top+180.f))<.03f);
-  float front[]{authored.m[3][0]-750,authored.m[3][1],authored.m[3][2]};re5::ScreenPoint end{};
-  assert(re5::project(queued.back().camera,saved_projection,front,current_rect,end)&&std::fabs(end.x-640.f)<.03f&&std::fabs(end.y-(current_rect.top+180.f))<.03f);
+  re5::fps_fx::View wp02_fx{};
+  for(unsigned n=0;n<14;++n){sample(0x1c);scene(true);assert(fps_fx_view(command,wp02_fx));scene(false);}
+  assert(centered(project_world(visible_flash)));
+  const auto lower=project_world(visible_grip);
+  assert(lower.y>current_rect.top+240.f&&std::fabs(lower.x-640.f)<15.f);
+  auto front=visible_flash;front[0]-=750;assert(centered(project_world(front)));
+  float emitted[]{visible_flash[0],visible_flash[1],visible_flash[2]};re5::ScreenPoint fx_pixel{};
+  assert(re5::fps_fx::displace(emitted,wp02_fx.world_d)&&re5::project(displayed,saved_projection,emitted,current_rect,fx_pixel)&&centered(fx_pixel));
+  // A live native recoil still moves the submitted muzzle and its forward line.
+  const auto aim_view=queued.back().camera;M recoiled=flash_bind;recoiled.m[0][0]=std::cos(.08f);recoiled.m[0][2]=std::sin(.08f);
+  recoiled.m[2][0]=-recoiled.m[0][2];recoiled.m[2][2]=recoiled.m[0][0];recoiled.m[3][2]+=2;
+  put(live,4*0xc0+0x20,recoiled);sample(0x1e);scene(true);scene(false);
+  auto recoil_origin=visible_flash;recoil_origin[2]+=2;
+  auto recoil_front=recoil_origin;for(unsigned k=0;k<3;++k)recoil_front[k]-=750*recoiled.m[0][k];
+  assert(!std::memcmp(&aim_view,&queued.back().camera,sizeof(M))&&!centered(project_world(recoil_origin))&&!centered(project_world(recoil_front)));
   assert(rays[player].endpoint[0]==hit[0]&&rays[player].endpoint[1]==hit[1]&&rays[player].endpoint[2]==hit[2]);
-  look_direction={0,0,-1};put(main_base,0x1d0f6b0+0x94,2u);
+  put(live,4*0xc0+0x20,flash_bind);sample(0x1f);scene(true);scene(false);
+  assert(std::fabs(points.back().x-1024.f)<.03f&&std::fabs(points.back().y-(current_rect.top+306.f))<.03f);
+  // The same rig under a different resource name retains its existing baseline.
+  name[11]='3';put(gun_model,0xc,name);
+  for(unsigned n=0;n<14;++n){sample(0x1c);scene(true);scene(false);}
+  assert(centered(points.back())&&!centered(project_world(visible_flash)));
+  name[11]=wp02_name[11];put(gun_model,0xc,name);
+  look_direction={0,0,-1};put(main_base,0x1d0f6b0+0x94,2u);native_handoff(1);
+  put(main_base,0x1d0f6b0+0x94,0u);put(gun_model,0x160+101,std::uint8_t(255));native_handoff(1);put(gun_model,0x160+101,std::uint8_t(4));
+  auto bad_flash=flash_bind;bad_flash.m[3][2]=locator[2];put(local,4*64,bad_flash);native_handoff(1);
+  put(main_base,0x1d0f6b0+0x94,2u);put(local,4*64,identity());put(gun_model,0xc,saved_name);put(held.table,0x28,prior_getter);put(fn,0,old_code);
   put(joints,1*24+1,std::uint8_t(5));native_handoff(1);
   put(joints,1*24+1,std::uint8_t(42));native_handoff(1);
   put(joints,24+1,std::uint8_t(0));auto invalid=get<M>(local,5*64);invalid.m[3][1]=std::numeric_limits<float>::quiet_NaN();
@@ -620,6 +662,41 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   actor_heading=0;look_direction={0,0,-1};hit=prior_hit;ray_origin=prior_origin;
   put(channels,0x48,root_track);put(joint,0,prior_pose);put(local,0,prior_bind);put(attachment,0,prior_grip);
  }
+ {
+  auto present=[&](unsigned native_action,float lateral=0.f){
+   const auto count=draws;sample(native_action,0,0,lateral);ControlFrame fresh{};assert(fresh_frame(actor,fresh));
+   scene(true);assert(draws==count+2);scene(false);fps::CameraSample s{};assert(fps::camera_samples[player].read(s));return s;
+  };
+  auto head=[&](float h){const auto bones=get<A>(actor,0x8c8);for(unsigned j:{56u,57u})put(bones,j*0xc0+0x50,Vec{0,h,0});};
+  auto show=[&](bool enabled){settings.players[player].first_person=enabled;assert(controls_snapshot.publish(settings));};
+  auto centered=[&](){return std::fabs(points.back().x-640.f)<.03f;};
+  show(false);sample(1);head(169);show(true);
+  const auto initial=present(0x1c);assert(std::fabs(initial.height-169)<.001f);
+  for(unsigned n=0;n<14;++n)present(0x1c);
+  assert(centered());const auto stable=player_runtime[player].frame;
+  head(155);game_test::tick+=2240000;const auto reseeded=present(0x1c,.8f);
+  assert(reseeded.generation>stable.generation&&std::fabs(reseeded.height-169)<.001f&&centered());
+  assert(player_runtime[player].frame.presentation_epoch==stable.presentation_epoch);
+  // A stale or unqualified scene forwards the native draw and cannot publish
+  // an optical receipt. The next newly authorized input can resume the held pose.
+  const auto before=draws;game_test::tick=player_runtime[player].frame.tick+1920001;
+  ControlFrame stale{};assert(!fresh_frame(actor,stale));scene(true);assert(draws==before&&get<A>(command,0x19f0)==payload&&!fps::slots[player].live_receipt.load());scene(false);
+  present(0x1c);assert(centered());
+  put(core,0,main_base+0x1cd4560);scene(true);assert(!fps::slots[player].live_receipt.load()&&get<A>(command,0x19f0)==payload);scene(false);put(core,0,main_base+0x1aab7c0);
+  game_test::tick+=9600000;present(0x1e);assert(centered());
+  // A freshly identified replacement revokes the previous presentation even
+  // if its native mesh cannot be displayed by the owned first-person pass.
+  const auto old_model=get<A>(weapon,0x118),unsupported=storage.make(0x2b0);
+  std::memcpy(reinterpret_cast<void*>(unsupported),reinterpret_cast<const void*>(old_model),0x2b0);
+  put(unsupported,0x288,A(1));put(weapon,0x118,unsupported);
+  const auto previous_draws=draws;sample(0x1c);scene(true);
+  assert(draws==previous_draws&&!fps::slots[player].live_receipt.load()&&get<A>(command,0x19f0)==payload);scene(false);
+  put(weapon,0x118,old_model);present(0x1c);assert(std::fabs(points.back().x-1024.f)<.03f);
+  assert(std::fabs(present(0x1f).height-169)<.001f&&std::fabs(points.back().x-1024.f)<.03f);
+  head(155);put(actor,0x3ad8,std::uint8_t(1));sample(0x1c);scene(true);scene(false);put(actor,0x3ad8,std::uint8_t(0));
+  const auto resumed=present(0x1c);assert(std::fabs(resumed.height-155)<.001f&&std::fabs(points.back().x-1024.f)<.03f);
+  show(false);sample(1);head(170);show(true);present(1);
+ }
  native_gui[player]=saved_gui;put(main_base,0x1cd9fc0,saved_hud_slot);
  first_person_verified=false;settings.players[player].free_camera=true;
  auto fallback=[&](bool saved_fps){
@@ -678,6 +755,9 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
  const auto success=decision(probe.last_success);assert(draws==before_reject+2&&probe.reasons[31]==1&&success.stage==3&&success.reason==31
   &&success.actor==actor&&success.camera==camera&&success.input_frame==player_runtime[player].frame.frame
   &&get<unsigned>(reinterpret_cast<A>(success.expected_world.data()),56)==player);
+ const auto metadata=reinterpret_cast<A>(success.world.data());
+ assert(get<unsigned>(metadata,4)==0x39334d56&&get<unsigned>(metadata,8)==get<unsigned>(item,8)
+  &&get<unsigned>(metadata,12)==2&&get<unsigned>(metadata,16)==0&&success.world[5]==0);
  settings.players[player].free_camera=true;settings.players[player].unified_controls=true;assert(controls_snapshot.publish(settings));
  assert(!anchored_locks[player].test_and_set());sample(1);anchored_locks[player].clear();
  const auto anchor_failure=decision(probe.last_post_desired);assert(anchor_failure.reason==28

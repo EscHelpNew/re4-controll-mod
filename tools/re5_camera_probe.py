@@ -62,9 +62,21 @@ def _viewmodel_detail(raw,at):
                         address=f'{address:016X}',bytes=size,value_hex=value.hex())
     reason=struct.unpack_from('<I',raw,at+240)[0] if struct.unpack_from('<I',raw,at+120)[0] in (28,29) else 0
     camera_reason=dict(code=reason,name=REASONS[reason] if reason<len(REASONS) else f'unknown_{reason}') if reason else None
-    return dict(failure=source(file,line),observation=observed,camera_reason=camera_reason,command=f'{command:016X}',
+    detail=dict(failure=source(file,line),observation=observed,camera_reason=camera_reason,command=f'{command:016X}',
                 item=f'{item:016X}',weapon=f'{weapon:016X}',view=None if view==0xFFFFFFFF else view,
                 renderer_serial=serial)
+    # Optional CPU-only metadata in the unchanged ABI1 success payload.
+    if struct.unpack_from('<I',raw,at+120)[0]==31 and struct.unpack_from('<I',raw,at+244)[0]==0x39334d56:
+        item_id,selector,calibration=struct.unpack_from('<3I',raw,at+248)
+        aim=struct.unpack_from('<f',raw,at+260)[0]
+        name=raw[at+304:at+368]
+        if b'\0' not in name or not math.isfinite(aim) or not 0<=aim<=1 or calibration>3:
+            detail['presentation']={'status':'invalid'}
+        else:
+            try:model=name.split(b'\0',1)[0].decode('ascii')
+            except UnicodeDecodeError:detail['presentation']={'status':'invalid'}
+            else:detail['presentation']=dict(item_id=item_id,selector=selector,wp02_class=bool(calibration&1),wp02_model=bool(calibration&2),aim=aim,model_name=model)
+    return detail
 
 
 def _decision(raw,at):

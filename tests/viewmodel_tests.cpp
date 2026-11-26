@@ -101,6 +101,17 @@ void geometry(){
  CHECK("native source matrices changed",!std::memcmp(&source,&before_source,sizeof(source))&&!std::memcmp(&camera,&before_camera,sizeof(camera)));
  auto alias=source;CHECK("aliased matrix output rejected",viewmodel_matrix(alias,camera,fov,16.f/9.f,2,1,alias));point(apply(alias,{10,20,30}),-3,6,8);
 }
+void sustained_aim_gap(){
+ for(bool enabled:{false,true}){
+  ViewmodelTransition state;ViewmodelSample out{};auto in=input();
+  CHECK("rest",state.update(in,out,enabled));advance(in,3456000,ViewmodelMode::Aim);
+  CHECK("raise",state.update(in,out,enabled)&&near(out.aim,1));
+  advance(in,9600000,ViewmodelMode::Fire);CHECK("settled aim gap policy",state.update(in,out,enabled)&&near(out.aim,enabled?1.f:0.f));
+  advance(in,9600000,ViewmodelMode::Reload);CHECK("reload gap",state.update(in,out,enabled)&&near(out.aim,0));
+  advance(in,1728000,ViewmodelMode::Aim);CHECK("partial raise",state.update(in,out,enabled)&&near(out.aim,.5f));
+  advance(in,9600000,ViewmodelMode::Aim);CHECK("partial raise after gap",state.update(in,out,enabled)&&near(out.aim,0));
+ }
+}
 void bad_geometry(){
  const ViewMatrix3x4 id{{{1,0,0,0},{0,1,0,0},{0,0,1,0}}};const float nan=std::numeric_limits<float>::quiet_NaN(),inf=std::numeric_limits<float>::infinity();
  auto verify=[&](const ViewMatrix3x4& source,const ViewMatrix3x4& cam,float fov,float aspect,float depth,float aim){auto out=id;out.m[0][3]=42;const auto before=out;
@@ -113,5 +124,5 @@ void bad_geometry(){
  auto bad=id;bad.m[0][0]=nan;verify(bad,id,1,1,2,0);bad={};verify(bad,id,1,1,2,0);
  bad=id;bad.m[0][0]=2;verify(id,bad,1,1,2,0);bad=id;bad.m[0][0]=-1;verify(id,bad,1,1,2,0);
 }
-int main(){transitions();reload_corner();rates_and_identity();rejected_frames();geometry();bad_geometry();std::puts("viewmodel presentation: all cases passed");}
+int main(){sustained_aim_gap();transitions();reload_corner();rates_and_identity();rejected_frames();geometry();bad_geometry();std::puts("viewmodel presentation: all cases passed");}
 #endif

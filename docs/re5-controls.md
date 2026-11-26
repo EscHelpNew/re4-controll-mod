@@ -1,4 +1,4 @@
-# Resident Evil 5 controls — 0.28.38 model candidate
+# Resident Evil 5 controls — 0.28.39 roll and continuity candidate
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
@@ -7,11 +7,19 @@ are available. [Русские примечания к релизу](releases/v0
 
 ## First-person candidate
 
-**Console status:** the user reports that0.28.33 in both RE4 and RE5 only
-brings the camera closer while the visible character remains unstable. The
-requested eye-level view with separate arms/weapon is not working in that
-test. Runtime admission and rendering are under investigation; host results
-do not establish successful console presentation.
+**Console status:** the user confirmed that0.28.38 displays first person.
+Its starting pistol is rotated90degrees and stays at the right while aiming;
+lateral movement judders. Candidate0.28.39 addresses these observed defects,
+with hardware confirmation still pending.
+
+The qualified stock pistol now uses its original signed sight-up direction and
+a draw-only visual muzzle reference. Its physical shot and native effects keep
+their original handling. Camera-height and aim-transition lifetime are separated
+from short input-generation reseeds. Input freshness and source/scene ownership
+remain strict; native scopes and real handoffs retain native ownership. Reload
+keeps the lower-right corner. Other weapon layouts do not inherit a pistol-specific
+rotation. The existing leased packet additionally reports model name, item,
+calibration and aim blend without a new wire format or background monitor.
 
 Version **0.28.38** removes the exact bone/primitive-count restriction that
 rejected Chris's default-costume body in the 0.28.37 console capture. Forearms
@@ -33,7 +41,7 @@ shot remain separate. LOD distance arithmetic retains native float rounding;
 a repeated frame must retain the exact submitted descriptors and indices.
 
 The earlier concrete-renderer, ordinary-material and projection corrections
-remain included. Current ABI2 verification counts are **6084 core / 10993 full**;
+remain included. Current ABI2 verification counts are **6100 core / 11009 full**;
 mandatory controls remain 3145. Previous first-person counts are deliberately
 rejected by the matching reader. Install the complete matching bundle.
 
@@ -87,7 +95,7 @@ main and translation are preserved; the installer does not replace game archives
    with **L/R**, then **Install mod and overlay**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check overlay and loaded-module versions **0.28.38**.
+   update to unload any cached older copy. Check overlay and loaded-module versions **0.28.39**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

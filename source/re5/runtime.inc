@@ -113,16 +113,16 @@ HOOK_DEFINE_TRAMPOLINE(Re5LocalInput){static void Callback(void* command,void* a
  struct Unlock{~Unlock(){input_thread.store(0,std::memory_order_release);input_lock.clear(std::memory_order_release);}} unlock;
  auto& runtime=player_runtime[player.local_player];const auto now=svcGetSystemTick();ControlFrame frame;
  frame.player=player;frame.settings=settings.players[player.local_player];frame.tick=now;frame.ordinary_epoch=ordinary_epoch;frame.frame=++runtime.next_frame;
- frame.generation=runtime.frame.generation;
- if(!runtime.frame.valid||runtime.frame.player.actor!=player.actor||runtime.frame.player.command!=player.command
-  ||runtime.frame.player.motion.controller!=player.motion.controller||runtime.frame.player.motion.style!=player.motion.style
-  ||runtime.frame.player.sticks.controller!=player.sticks.controller||runtime.frame.player.sticks.style!=player.sticks.style
-  ||now<runtime.frame.tick||now-runtime.frame.tick>1920000){++frame.generation;runtime.gyro.reset();}
+ const auto& last=runtime.frame;const auto& prior=last.player;
+ const bool owner_changed=!last.valid||prior.actor!=player.actor||prior.command!=player.command||prior.actor_slot!=player.actor_slot
+  ||prior.local_player!=player.local_player||prior.motion.controller!=player.motion.controller||prior.motion.style!=player.motion.style
+  ||prior.sticks.controller!=player.sticks.controller||prior.sticks.style!=player.sticks.style;
+ frame.generation=last.generation;
+ if(owner_changed||now<last.tick||now-last.tick>1920000){++frame.generation;runtime.gyro.reset();}
  std::uint8_t scope=0;memory.get(player.actor,0x1B40,frame.action);memory.get(player.actor,0x3AD8,scope);frame.scope=scope!=0;
- const auto& last=runtime.frame;
  const bool showing=frame.settings.first_person&&!frame.scope&&first_person_action(frame.action);
  const bool was_showing=last.settings.first_person&&!last.scope&&first_person_action(last.action);
- frame.presentation_epoch=last.presentation_epoch+(showing!=was_showing||frame.generation!=last.generation);
+ frame.presentation_epoch=last.presentation_epoch+(owner_changed||showing!=was_showing||now<last.tick);
  frame.axes=re5::shape(pad,frame.settings);frame.valid=true;input_capture.shaped(frame.axes);
  bool anchored=false;std::uintptr_t ordinary=0;
  frame.look_release=anchored_releases[player.local_player].load(std::memory_order_acquire);
