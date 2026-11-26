@@ -1,4 +1,4 @@
-# Resident Evil 5 controls — 0.28.39 roll and continuity candidate
+# Resident Evil 5 controls — 0.28.40 weapon placement candidate
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
@@ -7,10 +7,11 @@ are available. [Русские примечания к релизу](releases/v0
 
 ## First-person candidate
 
-**Console status:** the user confirmed that0.28.38 displays first person.
-Its starting pistol is rotated90degrees and stays at the right while aiming;
-lateral movement judders. Candidate0.28.39 addresses these observed defects,
-with hardware confirmation still pending.
+**Console status:** the user confirmed the starting pistol's upright orientation
+in 0.28.39 and reported continued sway, camera judder and sideways shotgun
+placement. Version 0.28.40 anchors the supported weapons to the live mount in
+hold and aim and calibrates the original WP04 shotgun geometry. Console
+confirmation is pending.
 
 The qualified stock pistol now uses its original signed sight-up direction and
 a draw-only visual muzzle reference. Its physical shot and native effects keep
@@ -41,7 +42,7 @@ shot remain separate. LOD distance arithmetic retains native float rounding;
 a repeated frame must retain the exact submitted descriptors and indices.
 
 The earlier concrete-renderer, ordinary-material and projection corrections
-remain included. Current ABI2 verification counts are **6100 core / 11009 full**;
+remain included. Current ABI2 verification counts are **6103 core / 11012 full**;
 mandatory controls remain 3145. Previous first-person counts are deliberately
 rejected by the matching reader. Install the complete matching bundle.
 
@@ -95,7 +96,7 @@ main and translation are preserved; the installer does not replace game archives
    with **L/R**, then **Install mod and overlay**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check overlay and loaded-module versions **0.28.39**.
+   update to unload any cached older copy. Check overlay and loaded-module versions **0.28.40**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

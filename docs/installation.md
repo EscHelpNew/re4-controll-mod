@@ -14,9 +14,9 @@ controls. Use the manual files in [RE6 Graphics](re6-graphics.md), also supplied
 as `README-re6-graphics.md` in the ZIP. No RE6 installation action is exposed in
 the current two-game selector.
 
-For the local **0.28.39 first-person candidate**, install the matching full mod
+For the local **0.28.40 first-person candidate**, install the matching full mod
 for each game being tested, then reopen its overlay from the loader list. Both
-app, overlay and loaded module must show 0.28.39. Console first-person validation is pending.
+app, overlay and loaded module must show 0.28.40. Console first-person validation is pending.
 
 ## Install the standalone NRO
 

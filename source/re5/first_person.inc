@@ -346,10 +346,16 @@ bool descriptor(Address table,Address& object, fps_probe::Core trace={}){
  return trace.reject();
 }
 #include "first_person_ready.inc"
-struct Bore {Matrix neutral{},current{};Vec hand_pivot{},up{},sight_offset{};unsigned axis=0;float sign=1;};
-bool wp02_model(const std::array<char,64>& name){
- constexpr char expected[]=R"(pawn\wp\wp02\model\wp0200)";
- for(unsigned i=0;i<sizeof(expected);++i){
+struct Bore {
+ Matrix neutral{},current{};
+ Vec hand_pivot{},up{},sight_offset{},local_sight{};
+ unsigned axis=0;float sign=1;
+ bool calibrated=false,long_gun=false;
+};
+template<std::size_t N>
+bool model_named(const std::array<char,64>& name,const char (&expected)[N]){
+ static_assert(N<=64);
+ for(unsigned i=0;i<N;++i){
   char ch=name[i];if(ch>='A'&&ch<='Z')ch+=('a'-'A');if(ch=='/')ch='\\';
   if(ch!=expected[i])return false;
  }
@@ -372,25 +378,37 @@ bool bore(const Pass& p,const fps_mesh::Resource& body,const fps_mesh::Resource&
  result.axis=selector==1||selector==2?2u:0u;result.sign=selector==1?1.f:-1.f;
  for(unsigned k=0;k<3;++k)result.up[k]=result.neutral.m[1][k];
  std::array<char,64> name{};if(!trace.get(gun.rmodel,0xc,name))return trace.reject();
- const bool wp02_class=desc==main_base+0x1d78498,wp02_name=wp02_model(name);
+ const bool wp02_class=desc==main_base+0x1d78498;
+ const bool wp02_name=model_named(name,R"(pawn\wp\wp02\model\wp0200)");
+ const bool shotgun=desc==main_base+0x1d78508&&model_named(name,R"(pawn\wp\wp04\model\wp0400)");
  if(trace.detail){
   trace.detail->model_name=name;trace.detail->item_id=id;trace.detail->selector=selector;
   trace.detail->calibration=unsigned(wp02_class)|(unsigned(wp02_name)<<1);
  }
- if(wp02_class&&wp02_name){
-  // WP02's laser 100 sits below the visible muzzle 101. Their authored
-  // displacement defines both the signed top and the final visual aim point.
-  // The 13-joint stock rig maps these siblings under physical parent 1.
+ if((wp02_class&&wp02_name)||shotgun){
+  // Both resources store the laser and muzzle under the same model joint.
+  // WP02's muzzle is above its laser. WP04's laser is next to the barrel.
+  const unsigned laser_joint=shotgun?4:5, muzzle_joint=shotgun?7:4;
   Matrix muzzle{};unsigned flash=0;std::array<std::uint8_t,3> laser_record{},flash_record{};
-  if(logical!=100||physical!=5||gun.bone_count!=13||result.axis!=0||!bind(gun,101,muzzle,flash,trace)||flash!=4
+  if(logical!=100||physical!=laser_joint||gun.bone_count!=(shotgun?8u:13u)||result.axis!=0
+   ||!bind(gun,101,muzzle,flash,trace)||flash!=muzzle_joint
    ||!trace.get(gun.hierarchy,physical*24,laser_record)||laser_record!=std::array<std::uint8_t,3>{100,1,255}
    ||!trace.get(gun.hierarchy,flash*24,flash_record)||flash_record!=std::array<std::uint8_t,3>{101,1,255})return trace.reject();
   const Vec difference{muzzle.m[3][0]-bore_bind.m[3][0],muzzle.m[3][1]-bore_bind.m[3][1],muzzle.m[3][2]-bore_bind.m[3][2]};
-  if(std::fabs(difference[0]+3.571314f)>.001f||std::fabs(difference[1])>.001f||std::fabs(difference[2]-5.135261f)>.001f)return trace.reject();
+  const Vec authored_offset=shotgun?Vec{-49.725258f,-4.415852f,.012888f}:Vec{-3.571314f,0.f,5.135261f};
+  for(unsigned k=0;k<3;++k)if(std::fabs(difference[k]-authored_offset[k])>.001f)return trace.reject();
+  // These two authored laser bones have model-aligned bases. This lets
+  // the same authored offset be expressed in either the ready or live pose.
+  for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j)
+   if(std::fabs(bore_bind.m[i][j]-(i==j?1.f:0.f))>.0001f)return trace.reject();
+  result.local_sight=difference;
+  result.calibrated=true;
+  result.long_gun=shotgun;
+  if(shotgun&&trace.detail)trace.detail->calibration|=4;
   const auto mount=product(grip,hand_world);
   for(unsigned k=0;k<3;++k){
    result.sight_offset[k]=difference[0]*mount.m[0][k]+difference[1]*mount.m[1][k]+difference[2]*mount.m[2][k];
-   result.up[k]=result.sight_offset[k];
+   result.up[k]=shotgun?mount.m[2][k]:result.sight_offset[k];
   }
  }
  return trace.check(affine(result.neutral));
@@ -400,16 +418,36 @@ bool unit(Vec& v){
  if(!std::isfinite(length)||length<.00001f)return false;
  v=re5::camera_detail::scale(v,1/length);return true;
 }
-bool view(const Camera& camera,const Matrix& displayed,const Bore& source,float aim,Matrix& result, fps_probe::Core trace={}){
+bool view(const Camera& camera,const Matrix& displayed,const Bore& source,float aim,Matrix& result,
+ re4::ViewmodelMode action,fps_probe::Core trace={}){
  using namespace re5::camera_detail;
  for(auto& row:camera.projection.m)for(float f:row)if(!std::isfinite(f))return trace.reject();
  if(!affine(camera.view)||camera.projection.m[0][0]<=0||camera.projection.m[1][1]<=0||camera.projection.m[2][3]!=-1
   ||camera.projection.m[3][3]!=0)return trace.reject();
- Vec forward{},up{},anchor{};
- for(unsigned k=0;k<3;++k){forward[k]=source.sign*source.neutral.m[source.axis][k];up[k]=source.up[k];anchor[k]=source.neutral.m[3][k]+aim*source.sight_offset[k];}
+ // Track the live mount while holding or aiming. The native third-person
+ // gait moves that mount, but should not drag the first-person composition.
+ // Fire, reload and knife keep the authored animation reference.
+ const bool stabilized=source.calibrated&&(action==re4::ViewmodelMode::Rest||action==re4::ViewmodelMode::Aim);
+ const auto& basis=stabilized?source.current:source.neutral;
+ auto sight_offset=source.sight_offset;
+ auto up=source.up;
+ if(stabilized){
+  for(unsigned k=0;k<3;++k){
+   sight_offset[k]=source.local_sight[0]*basis.m[0][k]+source.local_sight[1]*basis.m[1][k]+source.local_sight[2]*basis.m[2][k];
+   up[k]=source.long_gun?basis.m[2][k]:sight_offset[k];
+  }
+ }
+ Vec forward{},anchor{};
+ for(unsigned k=0;k<3;++k){
+  forward[k]=source.sign*basis.m[source.axis][k];
+  anchor[k]=basis.m[3][k]+aim*sight_offset[k];
+ }
  if(!unit(forward)||!unit(up))return trace.reject();
+ // Keep the shotgun's rear at the original depth as the aim anchor
+ // moves forward to its muzzle.
+ const float depth=55.f+(source.long_gun?aim*dot(forward,sight_offset):0.f);
  Vec right=cross(forward,up);if(!unit(right))return trace.reject();up=cross(right,forward);
- if(aim>0){
+ if(aim>0&&!stabilized){
   // A deliberate aim turn is already present in the native animated gun.
   // Carry the authored neutral hand-to-muzzle frame through the stable
   // commanded yaw/pitch before measuring the remaining pose displacement.
@@ -435,7 +473,6 @@ bool view(const Camera& camera,const Matrix& displayed,const Bore& source,float 
  // RE5's optical camera looks down -Z. Build directly in the local optical
  // frame, then transpose into RE5 row storage and restore its -Z convention.
  // This equals transpose(delta_world) * native_view and avoids inverting V.
- const float depth=55.f;
  if(!re4::viewmodel_matrix(reference,optical,2*std::atan(tangent),aspect,depth,aim,delta))return trace.reject();
  result={};
  for(unsigned k=0;k<4;++k)for(unsigned j=0;j<3;++j)result.m[k][j]=delta.m[j][k]*(j==2?-1.f:1.f);
@@ -561,7 +598,7 @@ bool render(Slot& slot,const Pass& p,const CameraSample& sample,bool repeated,st
  re4::ViewmodelSample placement;Bore source;Matrix presentation,world;
  auto& subset=repeated?slot.repeat_subset:slot.submitted_subset;
  if(!bore(p,body,gun,source,trace)||!slot.transition.update({{p.actor,p.weapon,p.frame.presentation_epoch},p.frame.frame,p.frame.tick,mode(p.action),true},placement,true)
-  ||!optical_view(sample.pose,world,trace)||!view(cam,world,source,placement.aim,presentation,trace)||!fps_mesh::build(body,shaders,presentation,body_bounds,subset,trace))return trace.reject();
+  ||!optical_view(sample.pose,world,trace)||!view(cam,world,source,placement.aim,presentation,mode(p.action),trace)||!fps_mesh::build(body,shaders,presentation,body_bounds,subset,trace))return trace.reject();
  if(trace.detail)trace.detail->aim=placement.aim;
  Pass live;
  if(!identify(p.command,p.manager,p.view,live,trace)||!same(live,p)||!current(sample.sources,trace))return trace.reject();

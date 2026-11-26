@@ -55,6 +55,8 @@ class CameraProbeDecoderTests(unittest.TestCase):
         raw[at+304:at+368]=name.ljust(64,b'\0')
         detail=decode_camera_probe(raw)['players'][0]['last_success']['viewmodel_detail']
         self.assertEqual(detail['presentation'],dict(item_id=256,selector=0,wp02_class=True,wp02_model=True,aim=1.,model_name=name.decode()))
+        struct.pack_into('<I',raw,at+256,4)
+        self.assertTrue(decode_camera_probe(raw)['players'][0]['last_success']['viewmodel_detail']['presentation']['wp04_calibrated'])
         struct.pack_into('<I',raw,at+244,0)
         self.assertNotIn('presentation',decode_camera_probe(raw)['players'][0]['last_success']['viewmodel_detail'])
         struct.pack_into('<I',raw,at+244,0x39334d56)

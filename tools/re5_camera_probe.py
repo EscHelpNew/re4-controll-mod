@@ -70,12 +70,14 @@ def _viewmodel_detail(raw,at):
         item_id,selector,calibration=struct.unpack_from('<3I',raw,at+248)
         aim=struct.unpack_from('<f',raw,at+260)[0]
         name=raw[at+304:at+368]
-        if b'\0' not in name or not math.isfinite(aim) or not 0<=aim<=1 or calibration>3:
+        if b'\0' not in name or not math.isfinite(aim) or not 0<=aim<=1 or calibration>7:
             detail['presentation']={'status':'invalid'}
         else:
             try:model=name.split(b'\0',1)[0].decode('ascii')
             except UnicodeDecodeError:detail['presentation']={'status':'invalid'}
             else:detail['presentation']=dict(item_id=item_id,selector=selector,wp02_class=bool(calibration&1),wp02_model=bool(calibration&2),aim=aim,model_name=model)
+        if calibration&4 and "item_id" in detail["presentation"]:
+            detail["presentation"]["wp04_calibrated"]=True
     return detail
 
 

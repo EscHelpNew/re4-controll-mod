@@ -13,10 +13,9 @@ the default language. Release filenames remain `re4-controls.*`.
 The current release is **[0.28.32](docs/releases/v0.28.32.md)** (2026-11-19),
 including changes since public 0.28.27.
 
-Local **0.28.39** targets the RE5 first-person gun roll and repeated camera/aim
-resets. The user confirmed that0.28.38 displays first person, but its pistol
-stays sideways and lateral movement judders. The new candidate still needs
-console confirmation. RE4 first-person work remains deferred. See the
+Local **0.28.40** targets weapon sway and the stock shotgun's orientation in
+RE5 first person. Console confirmation is pending. The separate camera judder
+and RE4 first-person issues remain open. See the
 [candidate guide](docs/re5-controls.md#first-person-candidate).
 
 ## Added

@@ -209,13 +209,17 @@ int main(){
    std::array<unsigned,4>{0xd0ff88u,0xd0fe28u,0xd65f03c0u,0xd65f03c0u},
    std::array<unsigned,4>{0x827210u,0x826e90u,0xb000aa80u,0xd000aa80u},
    std::array<unsigned,4>{0x827214u,0x826e94u,0x91126000u,0x91126000u},
-   std::array<unsigned,4>{0x827218u,0x826e98u,0xd65f03c0u,0xd65f03c0u}}){
+   std::array<unsigned,4>{0x827218u,0x826e98u,0xd65f03c0u,0xd65f03c0u},
+   std::array<unsigned,4>{0x827050u,0x826cd0u,0xb000aa80u,0xd000aa80u},
+   std::array<unsigned,4>{0x827054u,0x826cd4u,0x91142000u,0x91142000u},
+   std::array<unsigned,4>{0x827058u,0x826cd8u,0xd65f03c0u,0xd65f03c0u}}){
    const bool legacy=build==Build::Legacy;
    const auto at=word[legacy?1:0],instruction=word[legacy?3:2];
    std::memcpy(fps_image.data()+at,&instruction,4);
    assert(first_person_matches(fps_image.data(),fps_image.size(),build));
    fps_image[at]^=1;assert(!first_person_matches(fps_image.data(),fps_image.size(),build));fps_image[at]^=1;
   }
+  assert(!verified_identity(build,2,6100,2)&&!verified_identity(build,2,11009,0));
   assert(!verified_identity(build,2,6084,2)&&!verified_identity(build,2,10993,0));
   assert(!verified_identity(build,2,5968,2)&&!verified_identity(build,2,10877,0));
   assert(!verified_identity(build,2,5636,2)&&!verified_identity(build,2,10545,0));

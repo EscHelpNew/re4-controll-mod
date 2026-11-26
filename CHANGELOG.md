@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.40 (local RE5 weapon placement candidate)
+
+- Keep the supported starting pistol and shotgun steady on screen during ordinary movement and aiming. Firing and reloading use the native animated reference.
+- Calibrate the stock WP04 shotgun against its authored model. The shotgun now uses its actual up direction and a centered muzzle when aiming.
+- Keep the on-console camera judder investigation open. The 0.28.39 capture confirmed a stable eye height and heading during ordinary side steps, with occasional rejected frames at action transitions.
+
 ## 0.28.39 (local RE5 first-person correction candidate)
 
 ### Fixed

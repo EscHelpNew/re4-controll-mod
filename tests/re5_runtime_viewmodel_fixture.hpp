@@ -294,7 +294,22 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   auto recoil_front=recoil_origin;for(unsigned k=0;k<3;++k)recoil_front[k]-=750*recoiled.m[0][k];
   assert(!std::memcmp(&aim_view,&queued.back().camera,sizeof(M))&&!centered(project_world(recoil_origin))&&!centered(project_world(recoil_front)));
   assert(rays[player].endpoint[0]==hit[0]&&rays[player].endpoint[1]==hit[1]&&rays[player].endpoint[2]==hit[2]);
-  put(live,4*0xc0+0x20,flash_bind);sample(0x1f);scene(true);scene(false);
+  put(live,4*0xc0+0x20,flash_bind);
+  // A walking pose moves the held gun in world space. The resting
+  // first-person placement should stay at the same point on screen.
+  sample(0x1f);scene(true);scene(false);
+  const auto laser_world=get<M>(live,5*0xc0+0x20);
+  auto gait_pose=laser_world;gait_pose.m[3][1]+=5;gait_pose.m[3][2]+=9;
+  put(live,5*0xc0+0x20,gait_pose);
+  sample(2,0,0,.8f);scene(true);scene(false);
+  const auto held_pixel=project_world({gait_pose.m[3][0],gait_pose.m[3][1],gait_pose.m[3][2]});
+  assert(std::fabs(held_pixel.x-1024.f)<.03f&&std::fabs(held_pixel.y-(current_rect.top+306.f))<.03f);
+  // The same movement offset must not push a settled pistol away from aim.
+  const Vec displaced_tip{visible_flash[0],visible_flash[1]+5,visible_flash[2]+9};
+  for(unsigned i=0;i<14;++i){sample(0x1c,0,0,.8f);scene(true);scene(false);}
+  assert(centered(project_world(displaced_tip)));
+  put(live,5*0xc0+0x20,laser_world);
+  sample(0x1f);scene(true);scene(false);
   assert(std::fabs(points.back().x-1024.f)<.03f&&std::fabs(points.back().y-(current_rect.top+306.f))<.03f);
   // The same rig under a different resource name retains its existing baseline.
   name[11]='3';put(gun_model,0xc,name);
@@ -319,6 +334,63 @@ template<class Publish>void run(unsigned player,A actor,A camera,A laser,Publish
   assert(std::fabs(reference.m[3][0]-locator[2])<.001f&&std::fabs(reference.m[3][1]-(locator[1]+4))<.001f&&std::fabs(reference.m[3][2]+locator[0])<.001f);
   put(local,64,identity());put(local,5*64,identity());put(skin_bind,5*64,identity());
   put(joints,0,saved_records);put(gun_model,0x160,saved_map);
+ }
+
+ // This shotgun's visible muzzle and laser are almost level. Its model
+ // uses +Z as up and its muzzle is farther forward than the pistol's.
+ {
+  const auto joints=get<A>(gun_model,0x70),local=get<A>(gun_model,0x80),live=get<A>(weapon,0x8c8);
+  const auto old_records=get<std::array<std::uint8_t,8*24>>(joints,0);
+  const auto old_map=get<std::array<std::uint8_t,256>>(gun_model,0x160);
+  const auto old_locals=get<std::array<M,8>>(local,0);
+  const auto old_laser=get<M>(live,4*0xc0+0x20),old_muzzle=get<M>(live,7*0xc0+0x20);
+  const auto old_name=get<std::array<char,64>>(gun_model,0xc);
+  const auto old_getter=get<A>(held.table,0x28);
+  const auto old_palette=get<unsigned>(weapon,0x155c);
+  const auto old_item=get<unsigned>(item,8);
+  const unsigned old_count=get<unsigned>(gun_model,0x78);
+  const unsigned pc=re5::profile::selected_build==re5::profile::Build::Legacy?0x826cd0:0x827050;
+  const A desc=main_base+0x1d78508;
+  const auto old_code=get<std::array<unsigned,3>>(main_base,pc);
+  const unsigned pages=unsigned(((desc&~A(4095))-((main_base+pc)&~A(4095)))>>12);
+  put(main_base,pc,std::array<unsigned,3>{0x90000000u|((pages&3)<<29)|((pages>>2)<<5),0x91000000u|(unsigned(desc&4095)<<10),0xd65f03c0u});
+  put(held.table,0x28,main_base+pc);put(desc,0x20,main_base+0x1d780f0);
+  std::array<char,64> name{};constexpr char pathname[]=R"(pawn\wp\wp04\model\wp0400)";
+  std::memcpy(name.data(),pathname,sizeof(pathname));put(gun_model,0xc,name);
+  put(gun_model,0x78,8u);put(weapon,0x8c0,8u);put(weapon,0x155c,(1u<<24)|1u);
+  const std::uint8_t logical[]{0,0,1,2,100,103,102,101},parent[]{255,0,1,1,1,4,1,1};
+  for(unsigned j=0;j<8;++j){
+   put(joints,j*24,std::array<std::uint8_t,3>{logical[j],parent[j],std::uint8_t(j<2?j:255)});
+   put(gun_model,0x160+logical[j],std::uint8_t(j));
+  }
+  auto place=[&](unsigned joint,Vec v){
+   M pose=identity();for(unsigned i=0;i<3;++i)pose.m[3][i]=v[i];put(local,joint*64,pose);
+   pose.m[3][0]+=19;put(live,joint*0xc0+0x20,pose);
+  };
+  const Vec laser{-32.7292328f,2.0401781f,11.7888689f},muzzle{-82.4544907f,-2.3756740f,11.8017569f};
+  place(4,laser);place(7,muzzle);
+  const unsigned selector_offset=0x1d0f6b0+4*0x140+0x94;
+  const auto previous_selector=get<unsigned>(main_base,selector_offset);
+  put(main_base,selector_offset,0u);put(item,8,0x104u);look_direction={-1,0,0};
+  for(unsigned i=0;i<14;++i){
+   sample(0x1c);const auto before=draws;scene(true);assert(draws==before+2);scene(false);
+  }
+  auto projected=[&](Vec p){
+   const float world[]{p[0]+19,p[1],p[2]};re5::ScreenPoint pixel{};
+   assert(re5::project(queued.back().camera,saved_projection,world,current_rect,pixel));return pixel;
+  };
+  const auto tip=projected(muzzle);
+  assert(std::fabs(tip.x-640.f)<.03f&&std::fabs(tip.y-current_rect.top-180.f)<.03f);
+  const auto stock=projected(Vec{-4,-2.38f,0.f});
+  assert(stock.y>tip.y&&std::fabs(stock.x-tip.x)<.1f);
+  sample(0x1f);scene(true);scene(false);
+  assert(std::fabs(points.back().x-1024.f)<.03f);
+  look_direction={0,0,-1};
+  put(item,8,old_item);put(main_base,selector_offset,previous_selector);
+  put(weapon,0x155c,old_palette);put(weapon,0x8c0,old_count);put(gun_model,0x78,old_count);
+  put(main_base,pc,old_code);put(held.table,0x28,old_getter);put(gun_model,0xc,old_name);
+  put(joints,0,old_records);put(gun_model,0x160,old_map);put(local,0,old_locals);
+  put(live,4*0xc0+0x20,old_laser);put(live,7*0xc0+0x20,old_muzzle);
  }
  // The base constructor's transient table shares the scene virtual. Only the
  // completed concrete singleton owns this identified scene/worker lifetime.

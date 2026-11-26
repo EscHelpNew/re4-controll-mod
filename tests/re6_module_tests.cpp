@@ -42,7 +42,7 @@ void seed(std::vector<std::uint8_t>& memory,const re6::BuildId& build,std::size_
 int main(){
  assert(!std::memcmp(module_version_record.marker,"REMOD_VERSION_1",16));
  assert(module_version_record.abi==1&&module_version_record.game==6);
- assert(!std::strcmp(module_version_record.version,"0.28.39"));
+ assert(!std::strcmp(module_version_record.version,"0.28.40"));
  std::vector<std::uint8_t> main(re6::profile::main_size),sdk(re6::profile::sdk_size),manager(0xda0),players(0x100),actor(0x3a40),camera(0x200);
  seed(main,re6::profile::build_id,re6::profile::build_id_offset,re6::profile::main_sites,std::size(re6::profile::main_sites));
  seed(sdk,re6::profile::sdk_build_id,re6::profile::sdk_build_id_offset,re6::profile::sdk_sites,std::size(re6::profile::sdk_sites));
