@@ -1,11 +1,19 @@
-# Resident Evil 5 controls — 0.28.40 weapon placement candidate
+# Resident Evil 5 controls — 0.28.41
 
 RE Controls supports the original Nintendo Switch RE5 port with independent
 controls for both local players and shared graphics. The installer selects
 **RE4 / RE5** with **L/R**; RE5 has the gray crosshair5 page. English and Russian
 are available. [Русские примечания к релизу](releases/v0.28.32.md).
 
+Version **0.28.41** removes **First-person view** from the RE4/RE5 app and
+overlay menus. For a failed menu installation, follow the
+[manual SD installation instructions](installation.md#install-the-sd-zip-manually).
+
 ## First-person candidate
+
+Historical development notes for 0.28.33–0.28.40 follow. The experimental option
+is no longer exposed in 0.28.41 menus; these notes do not describe a currently
+selectable mode or establish console acceptance of 0.28.41.
 
 **Console status:** the user confirmed the starting pistol's upright orientation
 in 0.28.39 and reported continued sway, camera judder and sideways shotgun
@@ -57,11 +65,11 @@ Actual RE5 first-person presentation still needs console confirmation. The
 separate RE4 first-person defect remains open and its investigation is deferred
 at the user's request.
 
-The0.28.33 implementation attempts visible native arms and the current qualified
-weapon through the existing **First-person view** switch. Ordinary hold and
+The 0.28.33 implementation attempted visible native arms and the current qualified
+weapon through the former **First-person view** switch. Ordinary hold and
 reload stay at the lower right, including reload while holding aim. Aiming and
-firing use a smooth centered composition with native animation. Enable the
-setting separately for each local player. The actual native-hit marker still
+firing use a smooth centered composition with native animation. The
+setting was separate for each local player. The actual native-hit marker still
 tracks the real shot and can be off center with parallax or recoil.
 
 Install the matching app, full game module and overlay before testing. Native
@@ -96,7 +104,7 @@ main and translation are preserved; the installer does not replace game archives
    with **L/R**, then **Install mod and overlay**.
 3. Restart RE5. In Uberhand/Tesla select **RE5 Controls**, then **Connect to RE5**.
    Return to the overlay list and select RE5 Controls again after an overlay
-   update to unload any cached older copy. Check overlay and loaded-module versions **0.28.40**.
+   update to unload any cached older copy. Check overlay and loaded-module versions **0.28.41**.
 
 Install the full module and matching overlay together. Updating only the overlay
 cannot supply new native camera/movement code or authenticate an old guard count.

@@ -86,7 +86,7 @@ void review_regressions(){
  m.game=GameTarget::RE5;m.page=InstallerPage::ControlGroup;m.control_group=ControlGroup::Sticks;m.selected=2;m.settings.language=Language::English;
  review_check(std::strstr(m.selected_help(),"Classic controls only")!=nullptr,"R4 RE5 turn help does not explicitly exclude unified controls");
  InstallerModel original;original.page=InstallerPage::Graphics;original.selected=unsigned(GraphicsId::Profile);assert(std::strstr(original.selected_help(),"SSAA"));
- original.page=InstallerPage::ControlGroup;original.control_group=ControlGroup::Camera;original.selected=4;assert(std::strstr(original.selected_help(),"Leon"));
+ original.page=InstallerPage::ControlGroup;original.control_group=ControlGroup::Camera;original.selected=3;assert(std::strstr(original.selected_help(),"Leon"));
  for(auto language:{Language::English,Language::Russian}){
   original.game=GameTarget::RE6;original.settings.language=language;original.installation_result("Disabled RE6 mod. Restart RE6.");
   review_check(original.status==InstallerStatus::Disabled&&std::strstr(original.status_text(),"RE6")!=nullptr,"R3 RE6 disable status must also name its actual game");

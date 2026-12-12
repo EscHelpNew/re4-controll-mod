@@ -12,16 +12,16 @@ constexpr ControlSpec toggle(ControlId id,Bilingual label,Bilingual help,bool Se
 constexpr ControlSpec slider(ControlId id,Bilingual label,Bilingual help,float Settings::*field,float step,float maximum){
     return {id,ControlKind::Slider,label,help,field,nullptr,step,0,maximum};
 }
-constexpr std::array<ControlId,unsigned(ControlId::Count)-2> grouped_controls{{
+constexpr std::array<ControlId,unsigned(ControlId::Count)-3> grouped_controls{{
     ControlId::Curve,ControlId::Analog,ControlId::Turn,ControlId::LeftDeadzone,ControlId::RightDeadzone,ControlId::UnifiedControls,
     ControlId::AimX,ControlId::AimY,ControlId::RightAimX,ControlId::RightAimY,ControlId::MoveAiming,ControlId::MoveKnife,ControlId::MoveReloading,
     ControlId::Gyro,ControlId::GyroSpeed,ControlId::GyroDeadzone,ControlId::GyroX,ControlId::GyroY,ControlId::InvertX,ControlId::InvertY,
-    ControlId::Camera,ControlId::CameraReturn,ControlId::FreeCamera,ControlId::FirstPerson,ControlId::ThirdPersonDistance,
+    ControlId::Camera,ControlId::CameraReturn,ControlId::FreeCamera,ControlId::ThirdPersonDistance,
     ControlId::Reticle,ControlId::ReticleSize,
     ControlId::ButtonMapping,
     ControlId::Reset
 }};
-constexpr std::array<unsigned,unsigned(ControlGroup::Count)+1> group_offsets{{0,6,13,20,25,27,28,29}};
+constexpr std::array<unsigned,unsigned(ControlGroup::Count)+1> group_offsets{{0,6,13,20,24,26,27,28}};
 }
 const std::array<ControlGroupSpec,unsigned(ControlGroup::Count)>& control_groups(){
     static constexpr std::array<ControlGroupSpec,unsigned(ControlGroup::Count)> groups{{
@@ -35,8 +35,8 @@ const std::array<ControlGroupSpec,unsigned(ControlGroup::Count)>& control_groups
             {"Motion aiming, speed and gyro deadzone.\nSeparate axis sensitivities and inversion.",
              "Прицеливание движением и мёртвая зона.\nЧувствительность и инверсия по осям."}},
         {ControlGroup::Camera,{"Camera","Камера"},
-            {"Look sensitivity and camera return speed.\nFree camera orbit and first-person view.",
-             "Чувствительность обзора и возврат камеры.\nСвободная камера и вид от первого лица."}},
+            {"Look sensitivity and camera return speed.\nFree camera orbit and shoulder distance.",
+             "Чувствительность обзора и возврат камеры.\nСвободная камера и дистанция из-за плеча."}},
         {ControlGroup::Reticle,{"Reticle","Прицел"},
             {"Choose the screen aiming marker and size.\nWeapon accuracy remains unchanged.",
              "Вид и размер экранного прицела.\nТочность оружия сохраняется."}},
@@ -147,8 +147,8 @@ const std::array<ControlSpec,unsigned(ControlId::Count)>& control_specs(){
             {"Walk during any ordinary weapon reload.\nLeft stick moves; right stick turns the view\nin unified controls. Native timing is preserved.",
              "Ходьба при перезарядке любого обычного оружия.\nЛевый стик — движение; правый — поворот ракурса\nпри едином управлении. Время перезарядки прежнее."},&Settings::move_while_reloading),
         {ControlId::ThirdPersonDistance,ControlKind::Slider,{"Third-person distance","Дистанция камеры"},
-            {"1.00: original shoulder view. Larger values\nshow more space around Leon. Wall collision\nstays active. Not used in first person/scopes.",
-             "1.00: штатный вид из-за плеча. Увеличьте,\nчтобы Леон меньше закрывал обзор. Стены\nучитываются. Не влияет на вид от глаз/оптику."},
+            {"1.00: original shoulder view. Larger values\nshow more space around Leon. Wall collision\nstays active. Not used in scopes.",
+             "1.00: штатный вид из-за плеча. Увеличьте,\nчтобы Леон меньше закрывал обзор. Стены\nучитываются. Не влияет на оптический прицел."},
              &Settings::third_person_distance,nullptr,0.05f,1,2},
         toggle(ControlId::UnifiedControls,{"Unified sticks","Единое управление стиками"},
             {"Shared right-stick sensitivity for walk/aim.\nVertical stick look is limited to +/-35deg.\nGyro keeps the full native aiming range.",

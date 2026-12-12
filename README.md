@@ -10,13 +10,11 @@ the default language. Release filenames remain `re4-controls.*`.
 [Download](https://github.com/EscHelpNew/re4-controll-mod/releases/latest) ·
 [Русская инструкция](docs/README.ru.md) · [Installation](docs/installation.md)
 
-The current release is **[0.28.32](docs/releases/v0.28.32.md)** (2026-11-19),
-including changes since public 0.28.27.
+The current release is **[0.28.41](docs/releases/v0.28.41.md)** (2026-12-12).
 
-Local **0.28.40** targets weapon sway and the stock shotgun's orientation in
-RE5 first person. Console confirmation is pending. The separate camera judder
-and RE4 first-person issues remain open. See the
-[candidate guide](docs/re5-controls.md#first-person-candidate).
+Version **0.28.41** removes the first-person option
+from the RE4/RE5 app and overlay menus and clarifies manual installation when
+installation through the menu fails.
 
 ## Added
 
@@ -40,7 +38,7 @@ and RE4 first-person issues remain open. See the
 
 **Known issue:** intermittent application startup and sleep/wake hangs were
 reported. A universal fix has not been established.
-[Release details and validation limits](docs/releases/v0.28.32.md).
+[Release details and validation limits](docs/releases/v0.28.41.md).
 
 ## Controls and features
 
@@ -71,7 +69,7 @@ scheme; the installer game tabs are RE4 and RE5. RE4 also includes:
 - Optional D-pad weapon/grenade switching, native-font weapon labels, current
   upgraded Firepower in the case, additional weapon upgrades and spare-ammo HUD.
 - Optional grenade explosion marker, instant pickup, startup-logo button skip,
-  sway removal, first-person view and dot/crosshair reticle.
+  sway removal and dot/crosshair reticle.
 - **Game → Receive 200 000 pesetas**, with warning and confirmation. Its SD
   receipt prevents repeat grants across restarts and save changes; save after
   receiving it. [Details](docs/money-bonus.md).
@@ -154,7 +152,13 @@ received equivalent physical acceptance.
 4. Start the game, open your loader, select **RE4 Controls** or **RE5 Controls**,
    connect and choose your settings.
 
-`re4-controls-sd.zip` is the alternative manual SD package.
+If **Install mod and overlay** does not complete through the menu, close the
+game and extract `re4-controls-sd.zip`. Copy the selected game's folder from
+the archive's `atmosphere/contents/` into `sdmc:/atmosphere/contents/`
+(`010099A00BC1E000` for RE4, `010018100CD46000` for RE5). Also copy its overlay
+from `switch/.overlays/` to `sdmc:/switch/.overlays/`. Copy the archive's
+`switch/re4-controls/` files to the same folder on SD, and the separately
+downloaded `re4-controls.nro` to `sdmc:/switch/re4-controls/`.
 [Installation](docs/installation.md) · [RE5 installation](docs/re5-controls.md#install-and-update)
 
 For GitHub updates choose **Updates → Check for updates → Download / install**.
@@ -184,10 +188,11 @@ HOME-icon publication and GitHub initialization.
 
 ## Build, verification and contributing
 
-Version 0.28.32 passed **145/145 host cases**, Switch module/overlay/NRO builds,
-package validation and public audit. Coverage was not recalculated; older
+Version 0.28.41 passed all **151 host cases**, including a successful rerun of
+the affected checks, Switch module/overlay/NRO builds, package validation and
+public audit. Coverage was not recalculated; older
 percentages describe their historical builds.
-[Validation](docs/validation/2026-11-19-release-02832.md) · [Tests](docs/testing.md)
+[Validation](docs/validation/2026-12-12-release-02841.md) · [Tests](docs/testing.md)
 
 Windows requirements: Python 3.13, devkitA64/libnx, switch-tools, switch-sdl2,
 switch-curl and switch-zlib. Host C++ tests use MinGW64 and SDL2.

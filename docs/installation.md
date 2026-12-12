@@ -14,9 +14,9 @@ controls. Use the manual files in [RE6 Graphics](re6-graphics.md), also supplied
 as `README-re6-graphics.md` in the ZIP. No RE6 installation action is exposed in
 the current two-game selector.
 
-For the local **0.28.40 first-person candidate**, install the matching full mod
-for each game being tested, then reopen its overlay from the loader list. Both
-app, overlay and loaded module must show 0.28.40. Console first-person validation is pending.
+Version **0.28.41** removes the first-person option from the RE4/RE5 app and
+overlay menus. Install the matching full mod and reopen its overlay from the
+loader list. App, overlay and loaded module must show 0.28.41.
 
 ## Install the standalone NRO
 
@@ -43,6 +43,15 @@ game saves and RomFS translations are preserved. A foreign `subsdk9` or
 `main.npdm` produces a conflict rather than being silently replaced.
 
 ## Install the SD ZIP manually
+
+If installation through **Install mod and overlay** does not complete, close
+the game and extract `re4-controls-sd.zip`. Copy the selected game's title-ID
+folder from the archive's `atmosphere/contents/` into
+`sdmc:/atmosphere/contents/`: `010099A00BC1E000` for RE4 or `010018100CD46000`
+for RE5. Copy the corresponding overlay into `sdmc:/switch/.overlays/` and
+the shared app images into `sdmc:/switch/re4-controls/`. Put the separately
+downloaded `re4-controls.nro` in that app folder too. The ZIP already contains
+the `atmosphere/contents/` tree: do not extract the entire ZIP inside `contents`.
 
 Copy the selected game's three files and the shared app images from `re4-controls-sd.zip` to the SD root:
 
@@ -155,6 +164,15 @@ The own HOME application can be removed separately from System Settings.
 RE5 Controls и подключитесь к игре. Перед настройкой RE5 выберите локального игрока.
 Страницы RE6 больше нет; её отдельная графика устанавливается вручную из трёх
 файлов SD ZIP, перечисленных в `README-re6-graphics.md`.
+
+Если установка через меню не сработала, закройте игру и распакуйте
+`re4-controls-sd.zip`. Папку нужной игры из `atmosphere/contents/` внутри архива
+перенесите в `sdmc:/atmosphere/contents/`: `010099A00BC1E000` для RE4 или
+`010018100CD46000` для RE5. Оверлей игры из `switch/.overlays/` и файлы
+из `switch/re4-controls/` скопируйте в одноимённые папки на SD-карте.
+Отдельно скачанный `re4-controls.nro` положите в `sdmc:/switch/re4-controls/`.
+Весь архив внутрь `contents` распаковывать не нужно — в нём уже есть дерево
+`atmosphere/contents/`.
 
 Обычная камера, прицел левым/правым стиком и гироскоп регулируются отдельно.
 Гироскоп действует только при наведении из оружия. Мёртвая зона гироскопа —0.50°/с,

@@ -20,7 +20,7 @@ int main(){
         {ControlId::Curve,ControlId::Analog,ControlId::Turn,ControlId::LeftDeadzone,ControlId::RightDeadzone,ControlId::UnifiedControls},
         {ControlId::AimX,ControlId::AimY,ControlId::RightAimX,ControlId::RightAimY,ControlId::MoveAiming,ControlId::MoveKnife,ControlId::MoveReloading},
         {ControlId::Gyro,ControlId::GyroSpeed,ControlId::GyroDeadzone,ControlId::GyroX,ControlId::GyroY,ControlId::InvertX,ControlId::InvertY},
-        {ControlId::Camera,ControlId::CameraReturn,ControlId::FreeCamera,ControlId::FirstPerson,ControlId::ThirdPersonDistance},
+        {ControlId::Camera,ControlId::CameraReturn,ControlId::FreeCamera,ControlId::ThirdPersonDistance},
         {ControlId::Reticle,ControlId::ReticleSize},
         {ControlId::ButtonMapping},
         {ControlId::Reset}
@@ -44,7 +44,7 @@ int main(){
         assert(control_group_item(id,row)==ControlId::Count);
         assert(control_group_item(id,999)==ControlId::Count);
     }
-    assert(grouped.size()==unsigned(ControlId::Count)-2 && !grouped.count(unsigned(ControlId::Language)));
+    assert(grouped.size()==unsigned(ControlId::Count)-3 && !grouped.count(unsigned(ControlId::Language)));
     for(auto group:{ControlGroup::Count,static_cast<ControlGroup>(999)}){
         assert(control_group_count(group)==0 && control_group_item(group,0)==ControlId::Count);
         assert(control_group_spec(group).id==ControlGroup::Count);

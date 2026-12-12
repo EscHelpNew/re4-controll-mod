@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.41 (2026-12-12)
+
+- Remove the first-person option from the shared RE4/RE5 app and overlay menus; update camera help accordingly.
+- Explain manual installation from `re4-controls-sd.zip` when menu installation fails, including the exact `atmosphere/contents/` and overlay paths.
+- Keep settings and internal first-person implementation compatible; this release does not claim to fix first-person rendering.
+
 ## 0.28.40 (local RE5 weapon placement candidate)
 
 - Keep the supported starting pistol and shotgun steady on screen during ordinary movement and aiming. Firing and reloading use the native animated reference.
